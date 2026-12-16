@@ -42,7 +42,35 @@ def open_edge_inprivate(url: str) -> None:
     import subprocess
     subprocess.Popen([EDGE_BINARY, "--inprivate", url], stdout=subprocess.DEVNULL,
                      stderr=subprocess.DEVNULL, start_new_session=True)
-    time.sleep(4)
+    time.sleep(3)
+    web_accessibility(True)
+
+
+def web_accessibility(on: bool, timeout: float = 6.0) -> None:
+    """Edge, like Chromium, builds its pages' accessibility tree only for assistive
+    software: ask for it, and wait until the page's elements appear, so steps can find
+    links and fields by their labels."""
+    import subprocess
+
+    import ApplicationServices as AX
+
+    from .desktop import screen_points
+    from .elements import Table
+    pids = subprocess.run(["pgrep", "-x", "Microsoft Edge"], capture_output=True,
+                          text=True).stdout.split()
+    if not pids:
+        return
+    app = AX.AXUIElementCreateApplication(int(pids[0]))
+    AX.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", on)
+    if not on:
+        return
+    table, end = Table(*screen_points(), limit=60, budget=4000), time.monotonic() + timeout
+    while time.monotonic() < end:
+        table.read(int(pids[0]))
+        if any(e.role in ("AXLink", "AXStaticText", "AXCell") or e.role == "AXTextField"
+               and e.label and "address" not in e.label.lower() for e in table.elements):
+            return
+        time.sleep(0.4)
 
 
 def close_edge_inprivate() -> int:
@@ -95,6 +123,8 @@ def main(argv=None):
     p.add_argument("--reasoning", help="reasoning_effort for the model")
     p.add_argument("--expert", help="a large model asked when the agent is stuck (see README)")
     p.add_argument("--countdown", type=float, default=5)
+    p.add_argument("--stepwise", action="store_true", help="decide every action with the "
+                   "model, instead of planning ahead with a streamed screen")
     args = p.parse_args(argv)
 
     import ApplicationServices
@@ -137,14 +167,21 @@ def main(argv=None):
         g.edge = True
         guard.DENY.discard(guard.EDGE)
         open_edge_inprivate(args.edge)
-    agent = DesktopAgent(client, g, elements=True, session=session, stream=True,
-                         expert=expert)
+    planning = session and not args.stepwise and expert is None
+    if planning:
+        from .planner import PlanAgent
+        agent = PlanAgent(client, g)
+    else:
+        agent = DesktopAgent(client, g, elements=True, session=session, stream=True,
+                             expert=expert)
     run = Run(client, "do", "norm1000", 1.0, "demo")
     run.meta.update({"instruction": args.instruction, "session": session, "edge": bool(args.edge),
+                     "planning": planning,
                      "anywhere": g.anywhere, "allowed": sorted(guard.APPS)})
     run._write_meta()
     print(f"Model: {client.model} on port {args.model_port}"
-          f" ({'computer-use session' if session else 'chat requests'})")
+          f" ({'computer-use session' if session else 'chat requests'}"
+          f"{', planning ahead with a streamed screen' if planning else ', step by step'})")
     print(f"Watch: {dashboard}/run/{run.name}")
     print(f"Starting in {args.countdown:.0f} s. Hands off the mouse and keyboard; touching "
           "either, or pushing the pointer into the top-left corner, stops the agent.",
@@ -168,12 +205,18 @@ def main(argv=None):
     before = {f for d in ICLOUD_DOCS if d.is_dir() for f in d.iterdir()}
     started = time.time()
     try:
-        outcome = agent.run(args.instruction, args.max_steps, record)
+        if planning:
+            outcome = agent.run(args.instruction, record, anywhere=g.anywhere,
+                                browser="Microsoft Edge, its InPrivate window only"
+                                if g.edge else "Google Chrome for Testing")
+        else:
+            outcome = agent.run(args.instruction, args.max_steps, record)
     finally:
         if args.browser:
             browser.close(DEMO_PROFILE)
         if args.edge:
             print(f"Closed {close_edge_inprivate()} InPrivate Edge window(s).")
+            web_accessibility(False)
     wall = time.time() - started
     status = outcome["status"]
     notes = [str(e["action"].get("note")) for e in trace
@@ -188,8 +231,14 @@ def main(argv=None):
     print(f"\n{status} after {outcome['steps']} steps in {wall:.0f} s")
     if status == "interrupted":
         print("(stopped because the mouse or keyboard was used)")
+    if outcome.get("answer"):
+        notes.append(outcome["answer"])
     if notes:
-        print("Agent's notes:\n" + "\n".join(f"  - {n}" for n in notes))
+        print("Agent's answer and notes:\n" + "\n".join(f"  - {n}" for n in notes))
+    if planning:
+        model = sum(outcome["seconds"])
+        print(f"Model: {len(outcome['seconds'])} plan calls, {model:.1f} s; screen stream: "
+              f"{outcome['frames']} frames read in {outcome['prefill_seconds']} s, alongside")
     # Apps autosave untitled documents to iCloud, even ones the agent left unsaved.
     made = sorted({f for d in ICLOUD_DOCS if d.is_dir() for f in d.iterdir()} - before)
     if made:

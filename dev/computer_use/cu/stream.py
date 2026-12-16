@@ -1,0 +1,122 @@
+"""A continuous stream of the screen into a Splash computer-use session.
+
+A thread grabs the screen every `every` seconds (ScreenCaptureKit, ~50 ms a
+grab) and compares small gray thumbnails. When the screen has changed and then
+held still for `hold` seconds, the frame goes to the session at once, read in
+at background priority, whatever the agent is doing: an action may still be
+running. By the time the agent needs a decision the frames are already in the
+model's cache; flush() only sends the screen as it is now if it differs from
+the last frame sent. Some frames are read for nothing (an animation's middle,
+a page half loaded); that is the price of never waiting for one.
+"""
+
+import threading
+import time
+
+from PIL import Image
+
+from .capture import difference, thumbnail
+from .desktop import capture_screen, screen_points
+from .model import image_part
+
+
+class Streamer:
+    def __init__(self, session, describe, every: float = 0.15, hold: float = 0.25,
+                 threshold: float = 0.8, max_rate: float = 2.0):
+        """`session.append(messages, prefill)` takes the frames; `describe()` gives the
+        text that goes with one (the frontmost app and windows)."""
+        self.session, self.describe = session, describe
+        self.every, self.hold, self.threshold = every, hold, threshold
+        self.min_gap = 1.0 / max_rate
+        self.size = screen_points()
+        self.started = time.monotonic()
+        self._lock = threading.Lock()
+        self._send_lock = threading.Lock()  # the thread and flush() never send at once
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self.latest: Image.Image | None = None  # the newest grab, at full resolution
+        self.changed_at = self.started  # when the screen last changed
+        self._latest_thumb = None
+        self._sent_thumb = None
+        self._sent_at = 0.0
+        self.frames_sent = 0
+        self.prefill_seconds = 0.0
+
+    def start(self):
+        self.grab()
+        self._thread.start()
+        return self
+
+    def stop(self):
+        self._stop.set()
+        self._thread.join(timeout=5)
+
+    # --- the screen ------------------------------------------------------------
+
+    def grab(self) -> Image.Image:
+        shot = capture_screen()
+        thumb = thumbnail(shot)
+        now = time.monotonic()
+        with self._lock:
+            if self._latest_thumb is None or \
+                    difference(self._latest_thumb, thumb) >= self.threshold:
+                self.changed_at = now
+            self.latest, self._latest_thumb = shot, thumb
+        return shot
+
+    def still_for(self) -> float:
+        with self._lock:
+            return time.monotonic() - self.changed_at
+
+    def wait_still(self, still: float = 0.3, timeout: float = 6.0) -> Image.Image:
+        """The screen once it has not changed for `still` seconds (or at the timeout)."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end and self.still_for() < still:
+            time.sleep(0.05)
+        return self.latest
+
+    # --- frames into the session -----------------------------------------------
+
+    def _unsent(self) -> bool:
+        with self._lock:
+            return self._sent_thumb is None or \
+                difference(self._sent_thumb, self._latest_thumb) >= self.threshold
+
+    def send(self) -> bool:
+        """Send the newest frame if it differs from the last one sent."""
+        with self._send_lock:
+            return self._send()
+
+    def _send(self) -> bool:
+        if not self._unsent():
+            return False
+        with self._lock:
+            shot, thumb = self.latest, self._latest_thumb
+        w, h = self.size
+        text = f"[screen at +{time.monotonic() - self.started:.1f} s] {self.describe()}"
+        began = time.monotonic()
+        self.session.append([{"role": "user", "content": [
+            {"type": "text", "text": text}, image_part(shot.resize((w, h), Image.LANCZOS))]}],
+            prefill=True)
+        with self._lock:
+            self._sent_thumb, self._sent_at = thumb, time.monotonic()
+            self.frames_sent += 1
+            self.prefill_seconds += time.monotonic() - began
+        return True
+
+    def flush(self) -> None:
+        """Make sure the screen as it is now is in the session (after it settles a little)."""
+        self.wait_still(0.25, timeout=3.0)
+        self.grab()
+        self.send()
+
+    def _run(self):
+        while not self._stop.is_set():
+            time.sleep(self.every)
+            try:
+                self.grab()
+                if self.still_for() >= self.hold and \
+                        time.monotonic() - self._sent_at >= self.min_gap:
+                    self.send()
+            except Exception as error:  # a failed grab or append: try again next tick
+                print(f"  stream: {error}", flush=True)

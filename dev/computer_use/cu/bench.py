@@ -13,14 +13,19 @@ from .runner import Run
 def run_suite(client, sandbox, port: int, ids: list[str], label: str = "",
               history_images: int = 3, verify: int = 2, idle: float = 120,
               ax: bool = False, grounder=None, expert=None, elements: bool = False,
-              stream: bool = False, session: bool = False) -> Run:
+              stream: bool = False, session: bool = False, plan: bool = False) -> Run:
     guard = Guard()
+    planner = None
+    if plan:  # plan ahead with a streamed screen (cu.planner); needs a session server
+        from .planner import PlanAgent
+        planner = PlanAgent(client, guard)
     agent = DesktopAgent(client, guard, history_images=history_images, verify=verify, ax=ax,
                          grounder=grounder, expert=expert, elements=elements, stream=stream,
                          session=session)
     run = Run(client, "desktop", "norm1000", 1.0, label)
     run.meta.update({"history_images": history_images, "verify": verify, "ax": ax,
                      "elements": elements, "stream": stream or session, "session": session,
+                     "plan": plan,
                      "grounder": grounder.reasoning if grounder else None,
                      "expert": {"model": expert.client.model, "url": expert.client.url,
                                 "reasoning": expert.client.reasoning,
@@ -71,7 +76,10 @@ def run_suite(client, sandbox, port: int, ids: list[str], label: str = "",
             started = time.time()
             steps = max(task.max_steps, {1: 15, 2: 40, 3: 50}[task.level])
             try:
-                outcome = agent.run(task.instruction, steps, record)
+                if planner is not None:
+                    outcome = planner.run(task.instruction, record, anywhere=False)
+                else:
+                    outcome = agent.run(task.instruction, steps, record)
             except Exception as error:  # one task's crash must not end the night's run
                 import traceback
                 traceback.print_exc()
