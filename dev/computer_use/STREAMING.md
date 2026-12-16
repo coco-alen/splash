@@ -1,0 +1,122 @@
+# A computer-use mode for Splash: streaming the desktop into one session
+
+Skydive does not loop through "screenshot, think, act, screenshot". It streams the
+desktop to the model continuously, so the model already holds the screen when it
+has to act, and it hears the user as audio tokens in the same stream. This note
+designs that loop for Splash with open models: the desktop streamed into one
+long-lived session the engine keeps resident, speech arriving as text from
+splash-omni, and short decisions taken from the session's tail.
+
+## What we measured
+
+Qwen4-35B-A3B on Splash 1.8.2, 1512x982 screenshots (1,457 image tokens each),
+a recorded 12-step task replayed with `python -m cu.streamprobe`; nothing is
+clicked. Decision latency per step, excluding the first:
+
+| How the conversation is sent | Decision (median) | Prompt / cached tokens (median) |
+|---|---|---|
+| As the harness did: old screenshots replaced by text | 3.21 s | 6,718 / 1,568 |
+| Append-only | 1.17 s | 11,809 / 10,176 |
+| Append-only, each frame prefilled as it arrives | 0.49 s | 11,810 / 11,792 |
+
+The frame's own prefill takes 0.79 s, which can hide behind the action and the
+wait for the screen to settle. A step's output is short (about 85 tokens), so
+nearly all of today's 3–5 s per step is prefill that a resident session avoids.
+
+Why the harness lost its cache: replacing an old screenshot edits an earlier
+message, so the prompt diverges from the cached one there. Qwen4 is a hybrid
+model, and its recurrent state exists only where the engine saved one (the
+prompt's replay point, request ends, junctions at least 2,048 tokens past the
+resume point), so reuse fell back to an early state (`kv_without_state` in 95 of
+121 steps).
+
+## The client-side version, running now (v7, `--stream`)
+
+`cu desktop --stream` keeps the conversation append-only. After each action the
+agent captures a frame 0.3 s later and sends it at once as a one-token request
+(the prefill), while it waits for the screen to settle. If the settled screen
+differs, it follows as a second frame, as a stream would show it. When the
+prompt passes 90k tokens, old screenshots are dropped once (one cache miss),
+and the session grows again.
+
+Live, on the 15 desktop tasks (Qwen4-35B-A3B; each row is one run, so small
+differences are noise):
+
+| Version | Done | Steps | Decision (median) | Wall time | Per step |
+|---|---|---|---|---|---|
+| v5/v6, Qwen4 only | 15/15 | 262 | 3.50 s | 34.2 min | 7.8 s |
+| v6, accessibility elements | 15/15 | 162 | 4.45 s | 25.3 min | 9.4 s |
+| v7, + streaming | 14/15 | 207 | 2.46 s | 34.7 min | 10.1 s |
+| v7b, + ScreenCaptureKit capture, mean-difference settle | 15/15 | 167 | 0.61 s | 14.5 min | 5.2 s |
+
+v7 alone did not pay off: the `screencapture` tool took 0.4 s a frame and its
+stillness test (largest pixel difference) took 2.4 s to settle on a still
+screen and often saw a change that was not there, which sent a second frame
+the decision had to prefill. Capturing through ScreenCaptureKit (53 ms, ported
+from open-skydive) and judging stillness on the mean difference of small
+thumbnails (0.5 s) let the prefill hide behind the settle as intended. About
+4.6 s of each step is now outside the model: the action, the settle, the guard
+and the record; that is the next thing to cut.
+
+## The native mode
+
+A session API on the server, backed by a resident chain in the engine.
+
+```
+POST /v1/computer/sessions                {model, system, tools}       -> {session}
+POST /v1/computer/sessions/{id}/frames    {image, text?}               -> {tokens, prefill_ms}
+POST /v1/computer/sessions/{id}/events    {role, text}                 (speech, tool results)
+POST /v1/computer/sessions/{id}/decide    {max_tokens, stream: true}   -> tool call, streamed
+DELETE /v1/computer/sessions/{id}/decide                               (abort it)
+```
+
+(or one WebSocket carrying the same messages, which suits a frame stream best).
+
+What the engine needs, with where it would go (file references from a read of
+the code; see the investigation notes in the session log):
+
+1. **Prefill-only jobs with images.** The engine already completes a job with no
+   output on its last prompt chunk (`Engine.cpp:2151`); the protocol allows that
+   only for scoring requests (`Protocol.cpp:329-375`). Allow it for a session's
+   frames. With no generation prompt, the replay point falls on the last whole
+   page; padding each frame to a 32-token boundary puts the state exactly at its
+   end.
+2. **A resident session chain.** Nothing in the cache is pinned today; reclaim
+   goes by recency (`Cache::phaseAfter`, `Cache.cpp:1306`). Keep the session's
+   newest state and its KV out of reclaim, for example by feeding its chain into
+   the wanted chains of queued requests (`setWantedChains`, `Cache.cpp:2761`).
+3. **Frames at background priority.** A frame's prefill shares the GPU with any
+   decode; the scheduler cuts prefill into ~500 ms units and owes decode half of
+   each (`Scheduler.cpp:536-566, 838-847`). Frames go in at `background`
+   priority and a decision at `foreground`, so a decision is never slowed by a
+   frame behind it.
+4. **Abort a decision.** `Engine::cancel` exists (`Engine.cpp:172`) but the server
+   calls it only when a client disconnects. The session cancels its own
+   decision when a frame shows that the plan is stale or the user speaks.
+5. **Rebase instead of evict.** A recurrent state cannot forget tokens, so old
+   frames cannot be dropped in place. When the session passes its budget, build
+   the compact prompt (system, tools, notes, the last few frames) as a second
+   chain at background priority and switch to it when it is ready; the visible
+   cost is zero.
+6. **Smaller frames.** A frame that changed in one region goes in as that crop
+   with its position, not the whole screen: a dialog is a few hundred tokens,
+   not 1,457.
+
+On the client (the harness today, the Splash app later):
+
+- a change-gated frame stream (a few frames per second at most, only when the
+  screen changed), each frame posted as it is captured;
+- decisions taken when the screen is still or the user spoke; each tool call
+  executed as soon as it is complete;
+- speech from splash-omni (Qwen3-ASR) appended as text events, with barge-in:
+  the user speaking cancels the decision in flight;
+- the safety guard and the large-model expert unchanged.
+
+## Order of work
+
+1. Client-side streaming (v7) measured live against v6 for accuracy and speed.
+2. Engine: prefill-only jobs with images, background-priority frames, cancel by
+   session. These alone give the 0.5 s decision without the client's
+   one-token workaround.
+3. Engine: the resident chain and rebasing; then region crops.
+4. Speech events from splash-omni and barge-in.

@@ -1,0 +1,9 @@
+runs/
+.browser/
+.browser-profiles/
+.edge-profile/
+.edge-desktop-profile/
+.edge-inprivate-profile/
+.ruff_cache/
+__pycache__/
+.venv/
