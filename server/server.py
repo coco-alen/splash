@@ -1061,6 +1061,11 @@ ROUTES = {
         FrontendHandler._get_model, request_id_header=dialects.scoring.REQUEST_ID_HEADER
     ),
     ("POST", "/v1/chat/completions"): Route(dialects.openai.post_chat),
+    ("POST", "/v1/computer/sessions"): Route(dialects.computer.post_session),
+    ("POST", "/v1/computer/append"): Route(dialects.computer.post_append),
+    ("POST", "/v1/computer/decide"): Route(dialects.computer.post_decide),
+    ("GET", dialects.computer.SESSION_PATH): Route(dialects.computer.get_session),
+    ("DELETE", dialects.computer.SESSION_PATH): Route(dialects.computer.delete_session),
     ("POST", "/v1/chat/completions/count_tokens"): Route(
         dialects.openai.post_chat_count_tokens, prompt_only=True
     ),
@@ -1671,6 +1676,7 @@ def main():
             image_format=family.image_format,
             thinking_codec=thinking_codec,
             response_store=dialects.responses.ResponseStore(),
+            computer_sessions=dialects.computer.SessionStore(),
             served_model_names=args.served_model_name,
             announce_served_name=args.announce_served_name,
             reasoning_effort=args.reasoning_effort,

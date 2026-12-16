@@ -203,6 +203,7 @@ class Frontend:
         chat_format,
         thinking_codec,
         response_store,
+        computer_sessions=None,
         max_image_pixels=image_input.MAX_PIXELS,
         image_format=image_input.QWEN_IMAGES,
         served_model_names=(),
@@ -298,6 +299,13 @@ class Frontend:
         self.effort_aliases = {}
         # The Responses API's stored responses, which /status reports.
         self.response_store = response_store
+        if computer_sessions is None:
+            from .dialects.computer import SessionStore
+
+            computer_sessions = SessionStore()
+        # Computer-use sessions (dialects.computer): conversations the
+        # server keeps, so a desktop agent sends each screenshot once.
+        self.computer_sessions = computer_sessions
         self.thinking_codec = thinking_codec
         # The calls the model wrote that the server did not return as calls.
         self.rejected_calls = RejectedCalls()
@@ -373,6 +381,7 @@ class Frontend:
             status["reasoning_effort_aliases"] = dict(self.effort_aliases)
         status["grammar_cache"] = self.constraint_factory.stats()
         status["response_store"] = self.response_store.stats()
+        status["computer_sessions"] = self.computer_sessions.stats()
         status["tool_calls"] = {"rejected": self.rejected_calls.stats()}
         status["structured_output"] = {
             "keywords_not_enforced": self.unenforced_keywords.stats()
