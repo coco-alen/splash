@@ -194,6 +194,11 @@ class Guard:
         return _osascript('tell application "Finder" to if (count Finder windows) > 0 then '
                           'get POSIX path of (target of front Finder window as alias)')
 
+    def _inside(self, path: str) -> bool:
+        """Where files may be edited: cu-sandbox, or anywhere in `anywhere` mode (a demo the
+        user runs and watches)."""
+        return getattr(self, "anywhere", False) or in_sandbox(path)
+
     def point(self, x: float, y: float, drag: bool = False) -> dict:
         element = element_at(x, y)
         if element.get("app"):
@@ -219,7 +224,7 @@ class Guard:
                               "look into the Trash")
             if element.get("title") not in DOCK_ITEMS:
                 raise Refused(f"the Dock item {element.get('title')!r} is not allowed")
-        if drag and owner == "Finder" and not in_sandbox(self._finder_path() or "/"):
+        if drag and owner == "Finder" and not self._inside(self._finder_path() or "/"):
             raise Refused("dragging in Finder is only allowed in the cu-sandbox folder")
         return {"owner": owner, **element}
 
@@ -256,10 +261,10 @@ class Guard:
         else:
             edits = True
         if name == "Finder" and edits and not self._finder_dialog_focus(pid) and \
-                not in_sandbox(self._finder_path() or "/"):
+                not self._inside(self._finder_path() or "/"):
             raise Refused("editing in Finder is only allowed in the cu-sandbox folder")
         if name in DOCUMENT_APPS and (combo is None or edits or "cmd+s" == combo.lower()):
             path = document_path(pid)
-            if path and not in_sandbox(path) and not new_document(path):
+            if path and not self._inside(path) and not new_document(path):
                 raise Refused(f"the open document {path} is outside cu-sandbox")
         return name
