@@ -58,6 +58,29 @@ thumbnails (0.5 s) let the prefill hide behind the settle as intended. About
 4.6 s of each step is now outside the model: the action, the settle, the guard
 and the record; that is the next thing to cut.
 
+## Sessions in the server (done)
+
+`/v1/computer/sessions` (server/dialects/computer.py) keeps the conversation
+in the server: the client appends each frame once, the server prefills it at
+background priority (a one-token request), and a decision at foreground
+priority waits for the session's prefills and generates from its end. An
+append can cancel a decision in flight. `cu desktop --session` uses it.
+
+| | v7b (Chat, append-only) | v8 (session) |
+|---|---|---|
+| Done | 15/15 | 14/15 (the same Finder copy-instead-of-move slip v7b avoided) |
+| Decision, median / mean | 0.61 s / 0.92 s | 0.61 s / 1.04 s |
+| States restored from the SSD | 12 of 167 (each ~1.6 s) | 0 of 201 |
+| Wall time per step | 5.2 s | 5.4 s |
+| Frame prefill (replay, 12 frames) | 1.46 s | 0.78 s |
+
+The session sends each screenshot once instead of with every request, which
+halves the time to read a frame in, and its states stayed in memory, so
+pinning a session's chain in the cache (point 2 below) is not needed yet.
+A native prefill-only job (point 1) would save one decoded token per frame.
+The time left is in the client: each step spends about 1 s in the model and
+4 s in acting, settling, the guard and recording.
+
 ## The native mode
 
 A session API on the server, backed by a resident chain in the engine.
