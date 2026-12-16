@@ -298,23 +298,35 @@ class DesktopAgent:
             context = f"Latest advice from the expert model {advice}\n\n" + context
         return context
 
-    def _observe(self, conversation, messages, notes, advice, expert: bool):
+    def _observe(self, conversation, messages, notes, advice, expert: bool, timing=None):
         """Stream the screen after an action: the first frame goes to the engine at once
         (a one-token request prefills it) while the screen settles. If it then changed,
         the settled frame follows as a second message, so the decision request finds all
         but that frame cached. Returns the settled shot and (messages, context)."""
         import threading
+        timing = {} if timing is None else timing
+        mark_at = time.monotonic()
+
+        def lap(name):
+            nonlocal mark_at
+            now = time.monotonic()
+            timing[name] = now - mark_at
+            mark_at = now
+
         time.sleep(0.3)
+        lap("observe.wait")
         first = capture_screen()
         context = self._context(notes, advice)
         observed = [{"role": "user", "content": [
             {"type": "text", "text": context + "\nThe screen now:"},
             image_part(self._scaled(first))]}]
         tools = [tool(expert, self.elements is not None)]
+        lap("observe.frame")
         warm = threading.Thread(target=conversation.prefill, args=(messages + observed, tools),
                                 daemon=True)
         warm.start()
         final = settle()
+        lap("observe.settle")
         from .capture import difference, thumbnail
         if difference(thumbnail(first), thumbnail(final)) >= 0.8:
             listed = self._element_list() if self.elements is not None else ""
@@ -323,7 +335,10 @@ class DesktopAgent:
                  (f"\n{listed.strip()}" if listed else "")},
                 image_part(self._scaled(final))]})
             context += listed
+            timing["observe.second_frame"] = 1
+        lap("observe.changed")
         warm.join(timeout=60)  # the decision would otherwise prefill the same frame again
+        lap("observe.prefill_wait")
         return final, (observed, context)
 
     def _element_list(self) -> str:
@@ -539,6 +554,7 @@ class DesktopAgent:
                 return {"status": "aborted", "seconds": seconds, "steps": step - 1}
             if control.user_input_since(watch):
                 return {"status": "interrupted", "seconds": seconds, "steps": step - 1}
+            began = time.monotonic()  # each phase's wall time goes into the step's "timing"
             if prepared is not None:  # streamed while the screen settled; already prefilled
                 observed, context = prepared
                 messages.extend(observed)
@@ -553,8 +569,11 @@ class DesktopAgent:
                 if not self.stream:
                     _drop_old_images(messages, self.history_images)
             seen = shot  # the screen this step acted on, for the record
+            timing = {"prepare": time.monotonic() - began}
+            began = time.monotonic()
             reply = conversation.chat(messages, [tool(expert is not None,
                                                       self.elements is not None)])
+            timing["decide"] = time.monotonic() - began
             seconds.append(reply.seconds)
             if self.stream and (reply.usage or {}).get("prompt_tokens", 0) > self.rebase_tokens:
                 _drop_old_images(messages, self.history_images)  # one cache miss, then grow again
@@ -615,7 +634,9 @@ class DesktopAgent:
                         juncture = "the agent asks: " + str(reply.action.get("text") or
                                                             "what should I do next?")
                     else:
+                        began = time.monotonic()
                         result, points, zoom_image = self.act(reply.action, shot)
+                        timing["act"] = time.monotonic() - began
                 except Refused as refused:
                     result = f"refused: {refused}"
                     refusals.append(result)
@@ -638,7 +659,9 @@ class DesktopAgent:
                 if reply.action.get("action") == "terminate":
                     status = reply.action.get("status", "success")
                     if status == "success" and rejections < self.verify:
+                        began = time.monotonic()
                         done, missing, verdict = self.check(instruction, actions, settle())
+                        timing["check"] = time.monotonic() - began
                         entry["verify"] = verdict
                         if not done:
                             rejections += 1
@@ -678,18 +701,23 @@ class DesktopAgent:
                 messages.append({"role": "tool", "tool_call_id": call.get("id", f"call_{step}"),
                                  "content": result})
             entry["result"] = result
+            entry["timing"] = timing
+            began = time.monotonic()
             scaled = self._scaled(seen)
             record(entry, mark(scaled, points, box), zoom_image)
+            timing["record"] = time.monotonic() - began
             print(f"  step {step} ({reply.seconds:.1f}s): {json.dumps(reply.action, ensure_ascii=False)}"
                   f" -> {result}", flush=True)
             if status is not None:
                 break
             if reply.action and reply.action.get("action") not in ("zoom",):
+                began = time.monotonic()
                 if self.stream:
                     shot, prepared = self._observe(conversation, messages, notes, advice,
-                                                   expert is not None)
+                                                   expert is not None, timing)
                 else:
                     shot = settle()
+                timing["observe"] = time.monotonic() - began
         final = settle()
         record({"step": "final", "seconds": 0, "result": "final screen"}, self._scaled(final), None)
         return {"status": status or "out of steps", "seconds": seconds, "steps": len(seconds),
