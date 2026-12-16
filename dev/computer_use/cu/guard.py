@@ -21,6 +21,7 @@ from .control import Refused, normalize_combo
 
 SANDBOX = Path.home() / "cu-sandbox"
 
+EDGE = "Microsoft Edge"  # allowed only with Guard.edge, and then only in InPrivate windows
 BROWSER = "Google Chrome for Testing"  # the agent's own browser (cu.browser.OWNER)
 # Display names, as the system reports the running apps (the iWork apps' bundles are named
 # "Numbers Creator Studio" and so on, but they run as Numbers, Pages and Keynote).
@@ -140,18 +141,64 @@ def element_at(x: float, y: float) -> dict:
         app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
         out["pid"] = int(pid)
         out["app"] = str(app.localizedName()) if app is not None else ""
-    for name in ("AXRole", "AXTitle", "AXDescription", "AXValue"):
+    for name in ("AXRole", "AXSubrole", "AXTitle", "AXDescription", "AXValue"):
         err, value = AX.AXUIElementCopyAttributeValue(element, name, None)
         if err == 0 and value is not None and not isinstance(value, (list, tuple)):
             out[name[2:].lower()] = str(value)[:80]
+    err, window = AX.AXUIElementCopyAttributeValue(element, "AXWindow", None)
+    if err == 0 and window is not None:
+        err, title = AX.AXUIElementCopyAttributeValue(window, "AXTitle", None)
+        out["window"] = str(title or "") if err == 0 else ""
     return out
+
+
+def focused(pid: int) -> tuple[str, str, str]:
+    """The role and subrole of the app's focused element, and its focused window's title."""
+    app = AX.AXUIElementCreateApplication(pid)
+    role = subrole = title = ""
+    err, element = AX.AXUIElementCopyAttributeValue(app, "AXFocusedUIElement", None)
+    if err == 0 and element is not None:
+        role = str(AX.AXUIElementCopyAttributeValue(element, "AXRole", None)[1] or "")
+        subrole = str(AX.AXUIElementCopyAttributeValue(element, "AXSubrole", None)[1] or "")
+    err, window = AX.AXUIElementCopyAttributeValue(app, "AXFocusedWindow", None)
+    if err == 0 and window is not None:
+        title = str(AX.AXUIElementCopyAttributeValue(window, "AXTitle", None)[1] or "")
+    return role, subrole, title
+
+
+def inprivate(title: str) -> bool:
+    return title.endswith("(InPrivate)")
+
+
+# Edge pop-ups the agent may not touch even over its InPrivate window: they fill in or
+# reveal the user's saved details.
+PRIVATE_POPUP_WORDS = ("autofill", "password", "address", "payment", "card", "passkey",
+                       "sign in", "account", "profile", "wallet")
+
+
+def edge_window_ok(pid: int, title: str) -> bool:
+    """An Edge window the agent may use: its InPrivate window, or a pop-up such as the
+    translate bubble while that window has the focus; never the user's own windows, an
+    untitled pop-up or one that offers their saved details."""
+    if inprivate(title):
+        return True
+    if not title or "Microsoft Edge" in title:
+        return False
+    if any(word in title.lower() for word in PRIVATE_POPUP_WORDS):
+        return False
+    return inprivate(focused(pid)[2])
 
 
 class Guard:
     def __init__(self, browser_pids: set[int] | None = None):
         self.browser_pids = browser_pids if browser_pids is not None else set()
+        # The user's own Edge, in InPrivate windows only (cu do --edge): their other windows
+        # hold their signed-in sessions, and Edge's pop-ups include autofill.
+        self.edge = False
 
     def _owner_ok(self, owner: str, pid: int) -> bool:
+        if owner == EDGE:
+            return self.edge
         if owner == BROWSER:
             return pid in self.browser_pids
         if owner.startswith("Open and Save Panel Service"):
@@ -213,6 +260,10 @@ class Guard:
                 raise Refused(f"that point is on {owner}, which this agent may not use. If it "
                               "covers what you need, press escape to close it")
             raise Refused(f"that point is on {owner}, which this agent may not use")
+        if owner == EDGE and not edge_window_ok(pid, element.get("window", "")):
+            raise Refused("only Edge's InPrivate window may be used: not the user's own Edge "
+                          "windows, and not Edge's pop-ups such as autofill or translate "
+                          "(press escape to close a pop-up)")
         label = " ".join(str(element.get(k, "")) for k in ("title", "description")).lower()
         if element.get("role") in ("AXMenuItem", "AXButton", "AXMenuButton") and \
                 any(word in label for word in DESTRUCTIVE) and not self._sandbox_web(owner, pid):
@@ -247,6 +298,12 @@ class Guard:
         name, pid = frontmost()
         if not self._owner_ok(name, pid) or self._front_window_owner() in DENY:
             raise Refused(f"keyboard input would go to {name}, which this agent may not use")
+        role, subrole, window = focused(pid)
+        if text is not None and "AXSecureTextField" in (role, subrole):
+            raise Refused("this agent never types into password fields; the user signs in")
+        if name == EDGE and not edge_window_ok(pid, window):
+            raise Refused("keyboard input would go to an Edge window that is not the agent's "
+                          "InPrivate window (or to a pop-up: press escape to close it)")
         if combo is not None:
             mods, key = _canonical(combo)
             full = "+".join(mods + [key])

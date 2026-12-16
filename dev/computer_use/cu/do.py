@@ -10,9 +10,13 @@ Settings. Touching the mouse or keyboard, or pushing the pointer into the
 top-left corner, stops it at once.
 
 Apps it may use: Finder, TextEdit, Calculator, Preview, Numbers, Pages,
-Keynote; --allow adds others (--allow Notes --allow Safari). --browser URL
-opens the agent's own browser (Chrome for Testing, a fresh profile with
-sign-in, sync, autofill and passwords off) on that page first. Every step is
+Keynote; --allow adds others (--allow Notes --allow Safari). --edge URL opens
+an InPrivate window of the user's Microsoft Edge on that page: the agent may
+use that window only, never the user's own Edge windows or Edge's pop-ups
+(autofill among them), and the InPrivate windows are closed at the end.
+--browser URL opens the agent's own browser instead (Chrome for Testing, a
+fresh profile with sign-in, sync, autofill and passwords off). In any app it
+never types into a password field. Every step is
 recorded; the dashboard shows the run.
 """
 
@@ -31,6 +35,35 @@ from .suite import ROOT
 HARD_DENY = {"Code", "Visual Studio Code", "Electron", "Terminal", "iTerm2", "Claude",
              "ChatGPT", "Passwords", "System Settings", "Keychain Access"}
 DEMO_PROFILE = ROOT / ".browser-profiles" / "demo"
+EDGE_BINARY = "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
+
+
+def open_edge_inprivate(url: str) -> None:
+    import subprocess
+    subprocess.Popen([EDGE_BINARY, "--inprivate", url], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    time.sleep(4)
+
+
+def close_edge_inprivate() -> int:
+    """Close Edge's InPrivate windows through their close buttons (accessibility; no
+    Apple event, so no automation prompt). Closing the last one discards their data."""
+    import subprocess
+
+    import ApplicationServices as AX
+    closed = 0
+    for pid in subprocess.run(["pgrep", "-x", "Microsoft Edge"], capture_output=True,
+                              text=True).stdout.split():
+        app = AX.AXUIElementCreateApplication(int(pid))
+        err, windows = AX.AXUIElementCopyAttributeValue(app, "AXWindows", None)
+        for window in (windows or []) if err == 0 else []:
+            title = AX.AXUIElementCopyAttributeValue(window, "AXTitle", None)[1] or ""
+            if guard.inprivate(str(title)):
+                err, button = AX.AXUIElementCopyAttributeValue(window, "AXCloseButton", None)
+                if err == 0 and button is not None:
+                    AX.AXUIElementPerformAction(button, "AXPress")
+                    closed += 1
+    return closed
 
 
 def _has_sessions(port: int) -> bool:
@@ -56,6 +89,8 @@ def main(argv=None):
                    help="another app the agent may use (its name as the Dock shows it)")
     p.add_argument("--sandbox", action="store_true", help="edit files only in ~/cu-sandbox")
     p.add_argument("--browser", metavar="URL", help="open the agent's browser on URL first")
+    p.add_argument("--edge", metavar="URL", nargs="?", const="about:blank",
+                   help="let the agent use an InPrivate window of Microsoft Edge, opened on URL")
     p.add_argument("--max-steps", type=int, default=40)
     p.add_argument("--reasoning", help="reasoning_effort for the model")
     p.add_argument("--expert", help="a large model asked when the agent is stuck (see README)")
@@ -98,10 +133,14 @@ def main(argv=None):
     if args.browser:
         browser.launch(args.browser, DEMO_PROFILE)
         g.browser_pids = browser.pids(DEMO_PROFILE)
+    if args.edge:
+        g.edge = True
+        guard.DENY.discard(guard.EDGE)
+        open_edge_inprivate(args.edge)
     agent = DesktopAgent(client, g, elements=True, session=session, stream=True,
                          expert=expert)
     run = Run(client, "do", "norm1000", 1.0, "demo")
-    run.meta.update({"instruction": args.instruction, "session": session,
+    run.meta.update({"instruction": args.instruction, "session": session, "edge": bool(args.edge),
                      "anywhere": g.anywhere, "allowed": sorted(guard.APPS)})
     run._write_meta()
     print(f"Model: {client.model} on port {args.model_port}"
@@ -133,6 +172,8 @@ def main(argv=None):
     finally:
         if args.browser:
             browser.close(DEMO_PROFILE)
+        if args.edge:
+            print(f"Closed {close_edge_inprivate()} InPrivate Edge window(s).")
     wall = time.time() - started
     status = outcome["status"]
     notes = [str(e["action"].get("note")) for e in trace
