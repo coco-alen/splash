@@ -13,13 +13,14 @@ from .runner import Run
 def run_suite(client, sandbox, port: int, ids: list[str], label: str = "",
               history_images: int = 3, verify: int = 2, idle: float = 120,
               ax: bool = False, grounder=None, expert=None, elements: bool = False,
-              stream: bool = False) -> Run:
+              stream: bool = False, session: bool = False) -> Run:
     guard = Guard()
     agent = DesktopAgent(client, guard, history_images=history_images, verify=verify, ax=ax,
-                         grounder=grounder, expert=expert, elements=elements, stream=stream)
+                         grounder=grounder, expert=expert, elements=elements, stream=stream,
+                         session=session)
     run = Run(client, "desktop", "norm1000", 1.0, label)
     run.meta.update({"history_images": history_images, "verify": verify, "ax": ax,
-                     "elements": elements, "stream": stream,
+                     "elements": elements, "stream": stream or session, "session": session,
                      "grounder": grounder.reasoning if grounder else None,
                      "expert": {"model": expert.client.model, "url": expert.client.url,
                                 "reasoning": expert.client.reasoning,

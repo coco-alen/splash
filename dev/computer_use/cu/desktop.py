@@ -229,8 +229,12 @@ def jpeg(image: Image.Image) -> bytes:
 class DesktopAgent:
     def __init__(self, client, guard: Guard, history_images: int = 3, verify: int = 2,
                  ax: bool = False, grounder=None, expert=None, elements: bool = False,
-                 stream: bool = False, rebase_tokens: int = 90000):
+                 stream: bool = False, rebase_tokens: int = 90000, session: bool = False):
         self.client, self.guard, self.ax = client, guard, ax
+        # A Splash computer-use session keeps the conversation in the server, so each
+        # frame is sent once (cu.conversation); it needs the append-only stream.
+        self.session = session
+        stream = stream or session
         # Streaming (v7): the conversation only grows, so each request resumes where the last
         # ended in the engine's cache, and each new frame is prefilled while the screen
         # settles. Older screenshots are dropped only once the prompt passes rebase_tokens.
@@ -279,7 +283,7 @@ class DesktopAgent:
             context = f"Latest advice from the expert model {advice}\n\n" + context
         return context
 
-    def _observe(self, messages, notes, advice, expert: bool):
+    def _observe(self, conversation, messages, notes, advice, expert: bool):
         """Stream the screen after an action: the first frame goes to the engine at once
         (a one-token request prefills it) while the screen settles. If it then changed,
         the settled frame follows as a second message, so the decision request finds all
@@ -292,8 +296,8 @@ class DesktopAgent:
             {"type": "text", "text": context + "\nThe screen now:"},
             image_part(self._scaled(first))]}]
         tools = [tool(expert, self.elements is not None)]
-        warm = threading.Thread(target=self.client.chat, args=(messages + observed, tools),
-                                kwargs={"max_tokens": 1}, daemon=True)
+        warm = threading.Thread(target=conversation.prefill, args=(messages + observed, tools),
+                                daemon=True)
         warm.start()
         final = settle()
         from .capture import difference, thumbnail
@@ -475,6 +479,14 @@ class DesktopAgent:
         messages = [{"role": "system",
                      "content": system_prompt(self.width, self.height, expert is not None,
                                               self.elements is not None)}]
+        from .conversation import Conversation
+        conversation = Conversation(self.client, self.session)
+        try:
+            return self._run(instruction, max_steps, record, expert, messages, conversation)
+        finally:
+            conversation.close()
+
+    def _run(self, instruction, max_steps, record, expert, messages, conversation):
         seconds, actions, refusals, notes, history = [], [], [], [], []
         status, rejections, zoom_image = None, 0, None
         consults, advice, giveups, silent = [], "", 0, 0
@@ -520,11 +532,12 @@ class DesktopAgent:
                 if not self.stream:
                     _drop_old_images(messages, self.history_images)
             seen = shot  # the screen this step acted on, for the record
-            reply = self.client.chat(messages, [tool(expert is not None,
-                                                     self.elements is not None)])
+            reply = conversation.chat(messages, [tool(expert is not None,
+                                                      self.elements is not None)])
             seconds.append(reply.seconds)
             if self.stream and (reply.usage or {}).get("prompt_tokens", 0) > self.rebase_tokens:
                 _drop_old_images(messages, self.history_images)  # one cache miss, then grow again
+                conversation.rebase(messages)
             if control.user_input_since(watch):
                 return {"status": "interrupted", "seconds": seconds, "steps": step - 1}
             entry = {"step": step, "seconds": reply.seconds, "action": reply.action,
@@ -652,7 +665,8 @@ class DesktopAgent:
                 break
             if reply.action and reply.action.get("action") not in ("zoom",):
                 if self.stream:
-                    shot, prepared = self._observe(messages, notes, advice, expert is not None)
+                    shot, prepared = self._observe(conversation, messages, notes, advice,
+                                                   expert is not None)
                 else:
                     shot = settle()
         final = settle()

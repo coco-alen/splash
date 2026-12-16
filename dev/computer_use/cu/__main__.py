@@ -45,6 +45,8 @@ def main():
                        "elements as #N each turn, for press_element and type_element")
         p.add_argument("--stream", action="store_true", help="append-only conversation, each "
                        "frame prefilled while the screen settles (v7)")
+        p.add_argument("--session", action="store_true", help="--stream through a Splash "
+                       "computer-use session, which keeps the conversation in the server")
     args = parser.parse_args()
 
     if args.command == "app":
@@ -90,7 +92,7 @@ def main():
                               args.verify, ax=args.ax,
                               grounder=Client(args.model_port, args.ground, 2048) if args.ground
                               else None, expert=expert, elements=args.elements,
-                              stream=args.stream)
+                              stream=args.stream, session=args.session)
         print(f"finished: http://127.0.0.1:{args.port}/run/{run.name}", flush=True)
         return
     env = (runner.WebEnv if args.command == "run" else runner.HeadlessEnv)(sandbox, args.port)
