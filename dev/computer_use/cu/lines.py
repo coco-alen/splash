@@ -330,6 +330,10 @@ class LineAgent(PlanAgent):
             raise Steer("this Save dialog saves rich text (its format reads Rich Text "
                           "Document), so the file would not be plain text: key escape, key "
                           "cmd+shift+t (Make Plain Text), then key cmd+s again")
+        if command == "type" and frontmost()[0] == "Finder" and not self._editing_text() and \
+                not self.guard._finder_dialog_focus(frontmost()[1]):
+            raise Steer("no name field is open in Finder, so typing would only jump between "
+                        "files by name: to rename the selected file, key enter first")
         if command == "key" and " ".join(args).lower().strip() in ("escape", "esc") and \
                 frontmost()[0] == "Finder" and self._tag_editor_focused():
             raise Steer("escape would throw away the tags just added: key enter keeps them")
