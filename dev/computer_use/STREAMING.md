@@ -234,6 +234,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v12i | thinking capped at 384 tokens, the check at 256 | 14/15 | 10.2 min (three wrong check rejections, 25 turns lost) |
 | v12j | X Y void on a window layout change, not a highlight; the check scoped to the task's document | 14/15 | 10.3 min |
 | v12k | the check also gets the front window cropped in full detail; Find and Replace fields by label | 13/15 | 8.3 min (2.78 s a turn) |
+| v12l | the check judges outcomes, not methods; open "path" to reach a folder | 11/15 | 7.3 min (two misread figures off 0.6 frames) |
 
 Asking for more lines a turn did what it asked (turns of four or more actions went from
 18 to 49) and cost accuracy: blind runs through Finder's paste and rename dialogs failed
