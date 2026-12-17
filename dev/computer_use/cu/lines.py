@@ -503,6 +503,7 @@ class LineAgent(PlanAgent):
                                           kwargs={"prefill": True}, daemon=True)
                 sender.start()
                 mark = time.monotonic()
+                parts["build"] = round(mark - ended, 2)  # grab, region, encode, describe
                 self._settle()
                 parts["settle"] = round(time.monotonic() - mark, 2)
                 mark = time.monotonic()
