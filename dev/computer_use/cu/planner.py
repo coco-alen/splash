@@ -108,6 +108,8 @@ def find(table: Table, target: str):
             else:
                 continue
             score += 0.2 if e.enabled else -1.0
+            if e.in_menu:  # an open menu covers what is behind it: "Red" is its tag's dot
+                score += 2.5  # ('Add "Red" label'), not the sidebar's Red tag
             if score > best_score:
                 best, best_score = e, score
     return best if best_score >= 1.0 else None
@@ -226,6 +228,7 @@ class PlanAgent:
             where = self.guard.point(x, y)
             control.click(x, y, "right" if kind == "right_click" else "left",
                           2 if kind == "double_click" else 1, step.get("mods") or [])
+            self.table.menu_at = (x, y) if kind == "right_click" else None
             held = "+".join(step.get("mods") or [])
             return f"{held + '+' if held else ''}{kind} on {_describe(where)}"
         if kind == "type":

@@ -37,6 +37,7 @@ class Element:
     frame: tuple
     enabled: bool
     focused: bool
+    in_menu: bool = False  # inside an open menu, which covers whatever is behind it
 
     @property
     def center(self) -> tuple[float, float]:
@@ -88,12 +89,34 @@ class Table:
         self.width, self.height, self.limit, self.budget = width, height, limit, budget
         self.elements: list[Element] = []
         self.pid = None
+        self.menu_at = None  # where a context menu was opened (a right-click), until it closes
+
+    def _context_menu(self):
+        """The context menu opened at `menu_at`, if it is still open. It hangs off the element
+        that was right-clicked (Finder's list view), not off the app or a window's top."""
+        if self.menu_at is None:
+            return None
+        x, y = self.menu_at
+        wide = AX.AXUIElementCreateSystemWide()
+        for dx, dy in ((20, 10), (20, 30), (-20, 10), (20, -30)):  # menus open beside the point
+            err, element = AX.AXUIElementCopyElementAtPosition(wide, x + dx, y + dy, None)
+            for _ in range(4):
+                if err != 0 or element is None:
+                    break
+                if _attr(element, "AXRole") == "AXMenu":
+                    return element
+                element = _attr(element, "AXParent")
+        self.menu_at = None  # closed
+        return None
 
     def read(self, pid: int) -> list[Element]:
         self.pid = pid
         app = AX.AXUIElementCreateApplication(pid)
         roots = []
         window = _attr(app, "AXFocusedWindow")
+        if window is None:  # a context menu is tracking: no window has focus
+            window = next((c for c in _attr(app, "AXChildren") or []
+                           if _attr(c, "AXRole") == "AXWindow"), None)
         if window is not None:
             roots.append(window)
         menubar = _attr(app, "AXMenuBar")
@@ -104,14 +127,15 @@ class Table:
                 for menu in _attr(item, "AXChildren") or []:
                     if _attr(menu, "AXRole") == "AXMenu" and _frame(menu):
                         roots.insert(0, menu)
-        for child in _attr(app, "AXChildren") or []:  # an open context menu: before the window,
-            if _attr(child, "AXRole") == "AXMenu" and _frame(child):  # whose sidebar may hold
-                roots.insert(0, child)  # the same labels ("Red" is a menu's tag and a sidebar tag)
+        menu = self._context_menu()
+        if menu is not None:  # before the window, whose sidebar may hold the same labels
+            roots.insert(0, menu)  # ("Red" is a context menu's tag and a sidebar tag)
         focused = _attr(app, "AXFocusedUIElement")
-        out, queue, seen = [], list(roots), 0
+        menus = [r for r in roots if _attr(r, "AXRole") == "AXMenu"]
+        out, queue, seen = [], [(r, r in menus) for r in roots], 0
         while queue and len(out) < self.limit and seen < self.budget:
             seen += 1
-            element = queue.pop(0)
+            element, in_menu = queue.pop(0)
             role = _attr(element, "AXRole")
             frame = _frame(element)
             if role in ACTIONABLE and frame and frame[2] > 2 and frame[3] > 2:
@@ -121,9 +145,10 @@ class Table:
                     if label or value or role in TEXT_ROLES:
                         out.append(Element(len(out) + 1, element, role, label, value, frame,
                                            _attr(element, "AXEnabled") is not False,
-                                           focused is not None and AX.CFEqual(element, focused)))
+                                           focused is not None and AX.CFEqual(element, focused),
+                                           in_menu))
             if role not in SKIP_CHILDREN:
-                queue.extend(_attr(element, "AXChildren") or [])
+                queue.extend((c, in_menu) for c in _attr(element, "AXChildren") or [])
         self.elements = out
         return out
 
