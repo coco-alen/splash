@@ -746,8 +746,18 @@ class LineAgent(PlanAgent):
                           'label instead, type "Find" "old" and type "Replace" "new" (key '
                           "cmd+alt+f shows them), then press \"All\"")
             return ("look", "")  # the refusal says what to do: no thinking turn for it
-        if command == "type" and len(args) == 1 and front == "TextEdit" and previous and \
-                previous[0] == "type" and len(previous[1]) == 1 and self._find_bar_up():
+        # The line before, passing over waits and enter (enter in the Find field finds the
+        # next match and stays there: 'type "colour", key enter, type "color"' types both in it).
+        earlier = None
+        for prior in reversed(ran[:-1]):
+            step = parse(prior)
+            if step and (step[0] == "wait" or (step[0] == "key" and " ".join(step[1]).lower()
+                                               .strip() in ("enter", "return"))):
+                continue
+            earlier = step
+            break
+        if command == "type" and len(args) == 1 and front == "TextEdit" and earlier and \
+                earlier[0] == "type" and len(earlier[1]) == 1 and self._find_bar_up():
             report.append(f"{line.strip()} -> refused: it would go into the same field as the "
                           'line before: name the field, type "Replace" "new words" (and '
                           'type "Find" "old words")')
