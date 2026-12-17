@@ -45,6 +45,7 @@ class Streamer:
         self.min_gap = 1.0 / max_rate
         # Frames go in at `scale` of the screen's size in points: fewer image tokens to read.
         w, h = screen_points()
+        self.points = (w, h)
         self.size = (round(w * scale), round(h * scale))
         self.started = time.monotonic()
         self._lock = threading.Lock()
@@ -140,14 +141,15 @@ class Streamer:
             self.prefill_seconds += time.monotonic() - began
         return True
 
-    def message(self, shot: Image.Image | None = None) -> dict:
-        """A frame as a session message (the newest grab by default), counted as sent."""
+    def message(self, shot: Image.Image | None = None, full: bool = False) -> dict:
+        """A frame as a session message (the newest grab by default), counted as sent;
+        `full` sends it at the screen's points instead of the stream's scale."""
         with self._lock:
             shot = shot if shot is not None else self.latest
             self._sent_thumb, self._sent_at = thumbnail(shot), time.monotonic()
             self._sent_detail = detail(shot)
             self.frames_sent += 1
-        w, h = self.size
+        w, h = self.points if full else self.size
         text = f"[screen at +{time.monotonic() - self.started:.1f} s] {self.describe()}"
         return {"role": "user", "content": [
             {"type": "text", "text": text}, image_part(shot.resize((w, h), Image.LANCZOS))]}

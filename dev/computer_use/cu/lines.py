@@ -39,7 +39,8 @@ key cmd+s                   press a key or combination (enter, escape, tab, cmd+
 scroll down 5 | scroll up 5 scroll the frontmost window by notches
 wait 1                      wait until the screen holds still (at most 1 second)
 expect "words"              these words must be on screen now (else you are called again)
-look "what"                 stop here: you get the newest screen to read it
+look "what"                 stop here: you get the newest screen
+read "what"                 stop here: you get the newest screen in full detail, to read small text (numbers, a file's contents)
 help "question"             ask a stronger model for advice (when you are stuck)
 done "answer or summary"    the task is complete
 fail "why"                  the task cannot be done"""
@@ -62,6 +63,7 @@ key escape
 type "12*34="
 look "the result"
 - End your lines with look after anything that changes the screen a lot (opening an app or a dialog, loading a page), unless you know exactly what it will show.
+- Before you copy numbers or text from the screen into anything, end with read, not look: the normal screenshots are too small to read figures reliably.
 - Name elements by their label (the words on them) rather than X Y. X Y only refers to the screenshot you see now.
 - Prefer the keyboard: open "App"; in a browser key cmd+l, type the address, key enter; cmd+n new, cmd+s save, cmd+o open, cmd+a select all. In Finder and in Open and Save dialogs, key cmd+shift+g then type a folder path and key enter.
 - To save: key cmd+s, key cmd+a, type the full file name, key cmd+shift+g, type the folder path, key enter, then press "Save". TextEdit saves rich text unless you first choose Format > Make Plain Text (key cmd+shift+t).
@@ -72,7 +74,7 @@ look "the result"
 
 KEYS = {"escape", "esc", "enter", "return", "tab", "space", "delete", "backspace", "up",
         "down", "left", "right", "home", "end", "pageup", "pagedown"}
-LINE = re.compile(r"^\s*(open|press|click|double|right|type|key|scroll|wait|expect|look|help|done|fail)\b(.*)$",
+LINE = re.compile(r"^\s*(open|press|click|double|right|type|key|scroll|wait|expect|look|read|help|done|fail)\b(.*)$",
                   re.I)
 
 
@@ -289,8 +291,8 @@ class LineAgent(PlanAgent):
             looped = bool(ran) and (exact in [e for e, _ in patterns[-6:]] or
                                     bool(patterns) and pattern == patterns[-1][1])
             patterns.append((exact, pattern))
-            acted = any((parse(line) or ("",))[0] not in ("done", "look", "expect", "help",
-                                                          "fail") for line in ran)
+            acted = any((parse(line) or ("",))[0] not in ("done", "look", "read", "expect",
+                                                          "help", "fail") for line in ran)
             if kind == "done" and acted:
                 # SGLive: a done written right after this turn's actions guesses at a screen
                 # it has not seen; it looks first (one turn, ~1.3 s, against a 3-4 s check).
@@ -321,7 +323,7 @@ class LineAgent(PlanAgent):
             elif kind == "broke":
                 broken += 1
                 follow.append(f"This line did not work: {ending[1]}")
-            elif looped and kind != "look":
+            elif looped and kind not in ("look", "read"):
                 broken += 1
             else:
                 broken = 0
@@ -364,16 +366,18 @@ class LineAgent(PlanAgent):
                 self._settle()  # its effect may not show yet: wait before choosing
                 shot = stream.grab()
                 parts["early_settle"] = round(time.monotonic() - ended, 2)
-            if stream.same_as_sent(shot):
+            full = kind == "read"  # small text to read: this frame at the screen's points
+            if stream.same_as_sent(shot) and not full:
                 counts["unchanged"] += 1
                 reply[1]["content"] += ("\nThe screen has not changed since your last "
                                         "screenshot" + (": those lines had no visible effect."
-                                                        if ran and kind != "look" else "."))
+                                                        if ran and kind not in ("look", "read")
+                                                        else "."))
                 session.append(reply, prefill=True)
             else:
                 counts["frames"] += 1
                 sender = threading.Thread(target=session.append,
-                                          args=(reply + [stream.message(shot)],),
+                                          args=(reply + [stream.message(shot, full)],),
                                           kwargs={"prefill": True}, daemon=True)
                 sender.start()
                 mark = time.monotonic()
@@ -413,7 +417,7 @@ class LineAgent(PlanAgent):
         command, args = parse(line)
         text = " ".join(args)
         ran.append(line.strip())
-        if command in ("look", "help", "done", "fail"):
+        if command in ("look", "read", "help", "done", "fail"):
             return (command, text)
         if command == "expect":
             self._settle()
