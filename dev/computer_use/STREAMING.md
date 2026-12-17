@@ -236,6 +236,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v12k | the check also gets the front window cropped in full detail; Find and Replace fields by label | 13/15 | 8.3 min (2.78 s a turn) |
 | v12l | the check judges outcomes, not methods; open "path" to reach a folder | 11/15 | 7.3 min (two misread figures off 0.6 frames) |
 | v12m | consecutive file clicks in Finder join the selection; a read before typing figures from the screen | 13/15 | 8.3 min (2.58 s a turn) |
+| v13a | a small change goes in as its region (~150 image tokens, 0.16 s), a whole frame every fifth time | 13/15 | 7.0 min (2.32 s a turn; gap 0.65 s, read-in wait 0.07 s) |
 
 Asking for more lines a turn did what it asked (turns of four or more actions went from
 18 to 49) and cost accuracy: blind runs through Finder's paste and rename dialogs failed
