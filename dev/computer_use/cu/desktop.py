@@ -132,7 +132,7 @@ How to work:
         (EXPERT_TIP if expert else "")
 
 
-VERIFY_PROMPT = """You check whether a computer-use agent finished a task on a macOS desktop. You get the task, the agent's actions and the screen now. Answer complete false only when the screen or the actions show that some part of the task is not done or done wrong (a wrong value or name, an unsaved document, a step never taken). What the screen cannot show, such as the folder a file was saved in when the actions show it was chosen, counts as done. Reject only on what the screen clearly shows: never on text you can see only in part (a word cut off at a window's edge) or guess at. Judge the outcome, never the method: a keyboard shortcut counts as the menu command it stands for (in Preview cmd+l rotates left), so do not reject because an action was done another way than you expected. Judge the window of the file or document the task names (its title, its saved path); other windows left open, such as untitled drafts from earlier attempts, do not count against it. Answer with only a JSON object: {"complete": true or false, "missing": "what is not done yet, or empty"}."""
+VERIFY_PROMPT = """You check whether a computer-use agent finished a task on a macOS desktop. You get the task, the agent's actions and the screen now. Answer complete false only when the screen or the actions show that some part of the task is not done or done wrong (a wrong value or name, an unsaved document, a step never taken). What the screen cannot show, such as the folder a file was saved in when the actions show it was chosen, counts as done. When the folders' contents are listed, they are what the folders hold now: trust them over what the screen shows of them. Reject only on what the screen clearly shows: never on text you can see only in part (a word cut off at a window's edge) or guess at. Judge the outcome, never the method: a keyboard shortcut counts as the menu command it stands for (in Preview cmd+l rotates left), so do not reject because an action was done another way than you expected. Judge the window of the file or document the task names (its title, its saved path); other windows left open, such as untitled drafts from earlier attempts, do not count against it. Answer with only a JSON object: {"complete": true or false, "missing": "what is not done yet, or empty"}."""
 
 
 _SCREEN = None
@@ -494,7 +494,7 @@ class DesktopAgent:
                 {"type": "text", "text": f"Task: {instruction}\n\nThe agent's actions:\n" +
                  "\n".join(actions[-30:]) + "\n\n" + windows_text(self.guard) +
                  _document_line(getattr(self.guard, "anywhere", False)) +
-                 "\nThe screen now:"},
+                 _folder_listing(instruction) + "\nThe screen now:"},
                 image_part(shot.resize((round(self.width * scale), round(self.height * scale)),
                                        Image.LANCZOS)),
             ]},
@@ -745,6 +745,19 @@ def _until_front(app: str, min_seconds: float = 0.15, timeout: float = 1.5) -> N
         if name and (name.lower() == app.lower() or app.lower().startswith(name.lower())):
             return
         time.sleep(0.05)
+
+
+def _folder_listing(instruction: str) -> str:
+    """What the folders a task names hold now (inside cu-sandbox only): where a file went and
+    whether an original stayed are things a screenshot rarely shows."""
+    import re
+    lines = []
+    for name in dict.fromkeys(re.findall(r"cu-sandbox(?:/[\w.-]+)*", instruction)):
+        path = SANDBOX.parent / name
+        if path.is_dir() and in_sandbox(str(path)):
+            files = sorted(p.name for p in path.iterdir() if not p.name.startswith("."))[:40]
+            lines.append(f"{name}/ holds: {', '.join(files) or '(nothing)'}")
+    return ("\nFolders now:\n" + "\n".join(lines) + "\n") if lines else ""
 
 
 def _front_window(shot: Image.Image, width: int, height: int) -> Image.Image | None:
