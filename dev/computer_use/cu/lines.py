@@ -149,6 +149,21 @@ def finder_selection() -> int:
         return -1
 
 
+def finder_selected_files() -> int:
+    """How many of Finder's selected items are files rather than folders (~0.1 s); 0 if
+    unknown."""
+    import subprocess
+    script = ('tell application "Finder"\nset n to 0\nrepeat with i in (get selection)\n'
+              'if class of i is not folder then set n to n + 1\nend repeat\nreturn n\n'
+              'end tell')
+    try:
+        out = subprocess.run(["osascript", "-e", script], capture_output=True, text=True,
+                             timeout=3).stdout
+        return int(out.strip())
+    except (ValueError, subprocess.SubprocessError):
+        return 0
+
+
 def front_owner() -> str:
     """The app of the front window (the first ordinary window of the list)."""
     from .guard import onscreen_windows
@@ -386,6 +401,12 @@ class LineAgent(PlanAgent):
             raise Steer("this Save dialog saves rich text (its format reads Rich Text "
                           "Document), so the file would not be plain text: key escape, key "
                           "cmd+shift+t (Make Plain Text), then key cmd+s again")
+        if command == "key" and " ".join(args).lower().replace(" ", "") in ("cmd+down",
+                                                                             "cmd+o") and \
+                frontmost()[0] == "Finder" and not self._editing_text() and \
+                finder_selected_files():
+            raise Steer("that would open the selected files in their apps, not a folder: to "
+                        'go into a folder, open "its full path" (or double "the folder")')
         if command == "type" and frontmost()[0] == "Finder" and not self._editing_text() and \
                 not self.guard._finder_dialog_focus(frontmost()[1]):
             raise Steer("no name field is open in Finder, so typing would only jump between "

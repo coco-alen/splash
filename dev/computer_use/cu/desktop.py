@@ -477,8 +477,9 @@ class DesktopAgent:
                     return f"opened {app}"
             raise Refused(f"{app} could not be opened")
         path = Path(target).expanduser()
-        if not path.is_absolute():
-            path = SANDBOX / target
+        if not path.is_absolute():  # "inbox", or "cu-sandbox/inbox" (from the home folder)
+            path = SANDBOX.parent / target if target.startswith(SANDBOX.name + "/") \
+                else SANDBOX / target
         allowed_place = getattr(self.guard, "anywhere", False) or in_sandbox(str(path))
         if path.is_dir() and allowed_place:
             subprocess.run(["open", str(path)], capture_output=True)
