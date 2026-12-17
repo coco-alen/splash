@@ -94,6 +94,15 @@ MARKER = re.compile(r"<\|?/?(tool_call|tool_response|think|im_end|im_start|endof
 MODCLICK = re.compile(r"^\s*(?:key\s+)?((?:cmd|shift)(?:\+(?:cmd|shift))*)\+click\b(.*)$", re.I)
 
 
+def task_folder(instruction: str) -> str:
+    """The folder a task names for its result ("in the cu-sandbox folder" -> cu-sandbox,
+    "in cu-sandbox/inbox" -> inbox), or ""."""
+    names = re.findall(r"\bin (?:the )?(?:folder )?([\w.-]+(?:/[\w.-]+)*)(?: folder)?\b",
+                       instruction)
+    names = [n for n in names if "/" in n or re.search(rf"\b{re.escape(n)} folder", instruction)]
+    return names[-1].rstrip("/").split("/")[-1] if names else ""
+
+
 def finder_selection() -> int:
     """How many items Finder has selected (an AppleScript round trip, ~0.1 s); -1 unknown."""
     import subprocess
@@ -319,6 +328,14 @@ class LineAgent(PlanAgent):
                                                                           "command+f") and \
                 frontmost()[0] == "TextEdit":
             args = ["cmd+alt+f"]  # Find and Replace: both fields up, no Replace box to toggle
+        saving = (command in ("press", "click") and " ".join(args).strip().lower() == "save") or \
+            (command == "key" and " ".join(args).lower().strip() in ("enter", "return"))
+        if saving:
+            where, wanted = self._save_folder(), task_folder(self._instruction)
+            if where and wanted and where.lower() != wanted.lower():
+                raise Steer(f"this Save dialog saves into {where}, the task wants {wanted}: "
+                            "key cmd+shift+g, type the folder's full path, key enter, then "
+                            "save")
         if command == "press" and len(args) == 1 and args[0].lower() in KEYS:
             command = "key"  # press "Escape": a key, not a label
         step = {"open": lambda: {"action": "open_app", "text": " ".join(args)},
@@ -614,6 +631,15 @@ class LineAgent(PlanAgent):
         except Exception:
             return False
         return any(e.focused and e.label == "tag editor" for e in self.table.elements)
+
+    def _save_folder(self) -> str:
+        """The folder an open Save dialog saves into (its Where pop-up), or ""."""
+        try:
+            self.table.read(frontmost()[1])
+        except Exception:
+            return ""
+        return next((e.value for e in self.table.elements if e.role == "AXPopUpButton"
+                     and e.label.strip().lower().startswith("where")), "") or ""
 
     def _find_bar_up(self) -> bool:
         """Whether TextEdit's Find bar is showing (a text field labelled Find)."""
