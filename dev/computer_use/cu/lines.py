@@ -535,9 +535,10 @@ class LineAgent(PlanAgent):
             self._front = front
         self._last = command
         previous = parse(ran[-2]) if len(ran) >= 2 else None
-        if command == "click" and front == "Finder" and not (args and args[0].startswith("mods=")) \
-                and previous and previous[0] == "click" and \
-                not (previous[1] and previous[1][0].startswith("mods=")):
+        named_file = re.compile(r".+\.[A-Za-z0-9]{1,5}$")  # a file, not a menu item or button
+        if command == "click" and front == "Finder" and len(args) == 1 and \
+                named_file.match(args[0]) and previous and previous[0] == "click" and \
+                len(previous[1]) == 1 and named_file.match(previous[1][0]):
             # click "a.png", click "b.png", click "c.png", key cmd+c: Qwen4 means all three;
             # a plain click would replace the selection, so the next ones add to it
             args = ["mods=cmd"] + args
