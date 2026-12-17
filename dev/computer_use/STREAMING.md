@@ -245,6 +245,30 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13g | a loop by shape needs three turns of it (thinking turns 14, from 23-31) | 15/15 | 5.2 min (144 turns, 2.17 s a turn) |
 | v13h | a settle counts stillness from the last change | 12/15 | 7.0 min (2.19 s a turn; the Mac locked itself during the last task) |
 
+What v13 changed, and why it was faster:
+
+- **Region crops.** With frames at 0.6 the read-in (0.41 s) was the gap's critical path,
+  the settle (~0.3 s) running beside it. A change inside a quarter of the screen now goes
+  in as that region (~150 image tokens, 0.16 s), its place given on the whole screen's
+  0-1000 grid, with a whole frame every fifth time; about 40% of frames were crops. The
+  wait for the read-in after the settle fell from ~0.22 s to ~0.07 s.
+- **A shorter settle**, counted from the screen's last change (the stream stamps it)
+  rather than from when the wait began: 0.31 s to 0.16 s.
+- **Steering refusals.** The mistakes that recurred run after run are refused at the
+  line with the way to do it, and such a refusal ends the turn without a thinking turn:
+  Finder's paste against the task's word (move: cmd+alt+v; copy: cmd+v), a paste right
+  after clicking a folder, figures typed off the screen before a read (and anything typed
+  in a largest/total/count task), a .txt name in TextEdit's rich-text Save dialog, tab in
+  TextEdit's Find bar, a format key right after typing, escape in Finder's tag editor.
+  Consecutive file clicks in one turn in Finder join the selection; of elements with the
+  same label the text field is clicked.
+- **Fewer thinking turns**: a loop by shape needs three turns of it (two flagged menus,
+  click "File" then click "Save"), and Kimi gives no figures of its own (it once
+  "corrected" a right sum to a wrong one, which the agent saved).
+
+The time per turn went from 2.6-3.2 s (v12) to 2.2-2.4 s; two runs in a row did all 15
+tasks (5.9 and 5.2 min, against 14.6 min for v10d at the start of the day).
+
 Asking for more lines a turn did what it asked (turns of four or more actions went from
 18 to 49) and cost accuracy: blind runs through Finder's paste and rename dialogs failed
 and repeated. Without the end check two wrong dones ended tasks (a bold on the wrong line,
