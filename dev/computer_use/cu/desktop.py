@@ -498,7 +498,8 @@ class DesktopAgent:
                                        Image.LANCZOS)),
             ]},
         ]
-        reply = self.client.chat(messages, None, reasoning=self.check_reasoning)
+        reply = self.client.chat(messages, None, reasoning=self.check_reasoning,
+                                 thinking_budget=getattr(self, "check_budget", None))
         text = reply.content.strip()
         try:
             start, end = text.index("{"), text.rindex("}") + 1

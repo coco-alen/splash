@@ -126,15 +126,15 @@ class Client:
             return json.load(r)["data"][0]["id"]
 
     def chat(self, messages, tools, max_tokens: int | None = None,
-             reasoning: str | None = None) -> Reply:
+             reasoning: str | None = None, thinking_budget: int | None = None) -> Reply:
         body = {"model": self.model, "messages": messages,
                 "max_tokens": max_tokens or self.max_tokens, "temperature": 0}
         if tools:
             body["tools"] = tools
         if reasoning or self.reasoning:
             body["reasoning_effort"] = reasoning or self.reasoning
-        if self.thinking_budget:
-            body["thinking_token_budget"] = self.thinking_budget
+        if thinking_budget or self.thinking_budget:
+            body["thinking_token_budget"] = thinking_budget or self.thinking_budget
         request = urllib.request.Request(self.url + "/chat/completions",
                                          data=json.dumps(body).encode(), headers=self._headers())
         start = time.monotonic()

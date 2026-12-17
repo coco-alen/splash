@@ -154,6 +154,7 @@ class LineAgent(PlanAgent):
         self.verify_end = verify_end
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
+        self.actor.check_budget = 256  # ~175 reasoning tokens at the median, up to ~530
         self.expert, self.max_turns, self.lines_per_turn = expert, max_turns, lines_per_turn
 
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
