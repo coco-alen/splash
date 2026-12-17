@@ -215,7 +215,7 @@ class LineAgent(PlanAgent):
         self._last_line = ""  # the last line run, across turns
         self._steered = False
         self._copied_from = ""  # the Finder folder of the last cmd+c
-        self._read_app = ""  # the app in front at the last read
+        self._read_apps = set()  # the apps in front at the reads
         self._unread = set()  # apps whose document came to the front since
         self._read_title = ""  # the front window's title at the last read
         self.frame_scale = frame_scale
@@ -226,6 +226,7 @@ class LineAgent(PlanAgent):
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
         self._run_started = time.monotonic()
         self._instruction, self._read_done, self._last_line = instruction, False, ""
+        self._read_apps = set()
         self._copied_from = ""
         self._read_title = ""
         if self.expert is not None:
@@ -306,7 +307,7 @@ class LineAgent(PlanAgent):
         # read in another app than the one typed into, and no other app's document opened
         # since (budget.csv opened in Numbers after a read of the Finder folder)
         read_elsewhere = command == "type" and self._read_done and \
-            self._read_app != typing_into and not (self._unread - {typing_into})
+            bool(self._read_apps - {typing_into}) and not (self._unread - {typing_into})
         if command == "type" and not read_elsewhere and args and \
                 args[-1].strip().lower() not in self._instruction.lower() and re.search(
                 r"\b(largest|smallest|biggest|newest|oldest|most|least|total|sum|add them|"
@@ -595,7 +596,8 @@ class LineAgent(PlanAgent):
             title = front_title()
             if full:  # what was read, and in which app (typing it back there proves nothing)
                 self._read_done, self._read_title = True, title
-                self._read_app, self._unread = front_owner(), set()
+                self._read_apps.add(front_owner())  # every app read in, not only the last
+                self._unread = set()
             elif re.search(r"\.[A-Za-z0-9]{1,5}$", title) and title != self._read_title:
                 self._unread.add(front_owner())  # an app's document came up since the read
             if stream.same_as_sent(shot) and not full:
