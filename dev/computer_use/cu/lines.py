@@ -830,6 +830,12 @@ class LineAgent(PlanAgent):
                           f'"{before[1][0]}", or open "its path"), then paste')
             return ("look", "")
         named_file = re.compile(r".+\.[A-Za-z0-9]{1,5}$")  # a file, not a menu item or button
+        if command == "click" and front == "Finder" and len(args) == 1 and previous and \
+                previous[0] == "click" and previous[1] == args:
+            # the same file clicked twice in a row: a double click, which opens it (v14e
+            # finder_rename opened draft.txt in TextEdit); it is selected already
+            report.append(f"{line.strip()} -> skipped: it is selected already")
+            return None
         if command == "click" and front == "Finder" and len(args) == 1 and \
                 named_file.match(args[0]) and previous and previous[0] == "click" and \
                 len(previous[1]) == 1 and named_file.match(previous[1][0]):
