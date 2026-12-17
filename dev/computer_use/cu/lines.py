@@ -94,6 +94,17 @@ MARKER = re.compile(r"<\|?/?(tool_call|tool_response|think|im_end|im_start|endof
 MODCLICK = re.compile(r"^\s*(?:key\s+)?((?:cmd|shift)(?:\+(?:cmd|shift))*)\+click\b(.*)$", re.I)
 
 
+def finder_selection() -> int:
+    """How many items Finder has selected (an AppleScript round trip, ~0.1 s); -1 unknown."""
+    import subprocess
+    try:
+        out = subprocess.run(["osascript", "-e", 'tell application "Finder" to count (get '
+                              'selection)'], capture_output=True, text=True, timeout=3).stdout
+        return int(out.strip())
+    except (ValueError, subprocess.SubprocessError):
+        return -1
+
+
 def front_title() -> str:
     """The title of the front window ("budget.csv", "Calculator"): the first ordinary window
     of the list, which runs front to back (no frontmost() call and its 20 ms run-loop spin)."""
@@ -287,6 +298,12 @@ class LineAgent(PlanAgent):
         if command == "key" and " ".join(args).lower().strip() in ("escape", "esc") and \
                 frontmost()[0] == "Finder" and self._tag_editor_focused():
             raise Steer("escape would throw away the tags just added: key enter keeps them")
+        if command == "key" and " ".join(args).lower().strip() in ("enter", "return") and \
+                frontmost()[0] == "Finder" and not self._editing_text() and \
+                not self.guard._finder_dialog_focus(frontmost()[1]) and \
+                not finder_selection():  # (enter in a dialog presses its default button)
+            raise Steer("nothing is selected in Finder (a pasted file is not selected): click "
+                        "the file first, then key enter to rename it")
         if command == "key" and frontmost()[0] == "Finder" and not self._editing_text():
             combo = " ".join(args).lower().replace(" ", "").replace("option", "alt")
             words = set(re.findall(r"[a-z]+", self._instruction.lower()))
