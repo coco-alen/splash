@@ -171,6 +171,7 @@ class LineAgent(PlanAgent):
         self.verify_end = verify_end
         self.crops = crops  # a small change goes in as its region, not the whole screen
         self._layout, self._instruction, self._read_done = frozenset(), "", False
+        self._last_line = ""  # the last line run, across turns
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
         self.actor.check_budget = 256  # ~175 reasoning tokens at the median, up to ~530
@@ -178,7 +179,7 @@ class LineAgent(PlanAgent):
 
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
         self._run_started = time.monotonic()
-        self._instruction, self._read_done = instruction, False
+        self._instruction, self._read_done, self._last_line = instruction, False, ""
         if self.expert is not None:
             self.expert.calls = 0  # its consults are counted per task
         session = Session(self.client,
@@ -596,7 +597,8 @@ class LineAgent(PlanAgent):
                 return ("look", "")
             self._front = front
         self._last = command
-        previous = parse(ran[-2]) if len(ran) >= 2 else None
+        previous = parse(ran[-2]) if len(ran) >= 2 else None  # in this turn
+        before = previous or (parse(self._last_line) if self._last_line else None)  # or the last
         if command == "key" and front == "TextEdit" and \
                 " ".join(args).lower().strip() in ("tab", "shift+tab") and self._find_bar_up():
             report.append(f"{line.strip()} -> refused: tab leaves the Find field for the "
@@ -604,21 +606,21 @@ class LineAgent(PlanAgent):
                           'label instead, type "Find" "old" and type "Replace" "new" (key '
                           "cmd+alt+f shows them), then press \"All\"")
             return ("look", "")  # the refusal says what to do: no thinking turn for it
-        if command == "key" and front == "TextEdit" and previous and previous[0] == "type" and \
-                previous[1] and not previous[1][-1].endswith(("\\n", "\n")) and \
+        if command == "key" and front == "TextEdit" and before and before[0] == "type" and \
+                before[1] and not before[1][-1].endswith(("\\n", "\n")) and \
                 " ".join(args).lower().replace(" ", "") in ("cmd+b", "cmd+i", "cmd+u"):
             # (after a new line it sets the next line's style, which is meant)
             report.append(f"{line.strip()} -> refused: it would change only what you type next, "
                           "not the text just typed: select that text first (for a line: key "
                           "cmd+left, key shift+cmd+right), or press it before typing")
             return ("look", "")
-        if command == "key" and front == "Finder" and previous and previous[0] == "click" and \
-                len(previous[1]) == 1 and not re.search(r"\.[A-Za-z0-9]{1,5}$", previous[1][0]) \
+        if command == "key" and front == "Finder" and before and before[0] == "click" and \
+                len(before[1]) == 1 and not re.search(r"\.[A-Za-z0-9]{1,5}$", before[1][0]) \
                 and " ".join(args).lower().replace(" ", "").replace("option", "alt") in (
                     "cmd+v", "cmd+alt+v"):
             report.append(f"{line.strip()} -> refused: a selected folder does not receive a "
                           "paste, the open window's folder does: open the folder first (double "
-                          f'"{previous[1][0]}", or open "its path"), then paste')
+                          f'"{before[1][0]}", or open "its path"), then paste')
             return ("look", "")
         named_file = re.compile(r".+\.[A-Za-z0-9]{1,5}$")  # a file, not a menu item or button
         if command == "click" and front == "Finder" and len(args) == 1 and \
@@ -637,6 +639,7 @@ class LineAgent(PlanAgent):
             result, step = f"refused: {refused}", {"line": line.strip()}
         if not result.startswith("refused"):
             self.acted = (began, command, text.lower().replace(" ", ""))
+            self._last_line = line.strip()
         report.append(f"{line.strip()} -> {result}")
         history.append(f"{len(history) + 1}. {line.strip()} -> {result}")
         record({"step": len(history), "seconds": 0, "action": step, "result": result,
