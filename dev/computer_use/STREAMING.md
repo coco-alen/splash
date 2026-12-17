@@ -200,6 +200,29 @@ read-in) is about 1.0 s at the median; 20 turns of 166 sent no frame at all. Wha
 left is mostly turns the model wanders through: run to run, one task can take 5 turns
 or 13.
 
+## Smaller frames, no end check (v12)
+
+Measured on the server, one frame's read-in at each scale of the screen's points:
+1.0, 1.40 s (about 1,450 image tokens); 0.75, 0.71 s; 0.6, 0.44 s (about 530); 0.5,
+0.34 s. Kimi's advice took about 6 s at low effort against 13-20 s at high, with the same
+diagnosis. Frames now go in at 0.6 and Kimi answers at low effort; a `read "what"` line
+ends a turn with the screen at full detail when figures must be read (at 0.6 budget_sum
+read 1850.00 as 850). The fresh-context end check went: in 43 checks over three runs it
+rejected 3 dones, one wrongly and one on a task that failed anyway, and in v12a its
+wrong rejection of a finished textedit_bold cost seven turns. A done written after the
+turn's own actions is sent back once to look first (SGLive); one written on a seen
+screen ends the task. Steps are recorded on a thread of their own (~30 ms each).
+
+| Run (same 15 tasks) | Done | Turns | Kimi | Wall time | Median task | Gap between turns (median) |
+|---|---|---|---|---|---|---|
+| v11e (0.75 frames, end check) | 12/15 | 150 | 8 (85 s) | 9.5 min | 25 s | 1.03 s |
+| v12a (0.6 frames, Kimi low) | 14/15 | 158 | 10 (60 s) | 9.6 min | 24 s | 0.76 s |
+| v12b (+ no end check, read) | 14/15 | 194 | 16 (103 s) | 10.3 min | 39 s | 0.77 s |
+
+The gap is now a settle of 0.26 s and a wait of 0.24 s for the frame's read-in to
+finish (medians). The number of turns decides the time: 60% of turns run a single
+action, and one task can take 4 turns in one run and 22 in the next.
+
 ## The native mode
 
 A session API on the server, backed by a resident chain in the engine.
