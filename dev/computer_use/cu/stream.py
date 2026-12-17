@@ -75,7 +75,7 @@ class Streamer:
     # --- the screen ------------------------------------------------------------
 
     def grab(self) -> Image.Image:
-        shot = capture_screen()
+        shot = capture_screen(points=True)  # nothing here needs more than the points
         thumb = thumbnail(shot)
         now = time.monotonic()
         with self._lock:

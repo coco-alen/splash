@@ -75,11 +75,14 @@ class Screen:
         self._filter_at = time.monotonic()
         return self._filter
 
-    def grab(self) -> Image.Image:
+    def grab(self, points: bool = False) -> Image.Image:
+        """The display at its backing pixels, or at its points (a quarter of the pixels on a
+        Retina screen: quicker to capture and to scale)."""
         import ScreenCaptureKit as SCK
         config = SCK.SCStreamConfiguration.alloc().init()
-        config.setWidth_(self.width)
-        config.setHeight_(self.height)
+        width, height = self.points if points else (self.width, self.height)
+        config.setWidth_(width)
+        config.setHeight_(height)
         config.setShowsCursor_(self.shows_cursor)
         config.setScalesToFit_(True)
         image, error = _wait(lambda h: SCK.SCScreenshotManager.

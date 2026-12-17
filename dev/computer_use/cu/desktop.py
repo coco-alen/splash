@@ -150,11 +150,12 @@ def _screen():
     return _SCREEN or None
 
 
-def capture_screen() -> Image.Image:
+def capture_screen(points: bool = False) -> Image.Image:
+    """The main display, at its backing pixels or (`points`) at its points."""
     screen = _screen()
     if screen is not None:
         try:
-            return screen.grab()
+            return screen.grab(points)
         except Exception:
             pass
     with tempfile.TemporaryDirectory() as tmp:
