@@ -28,7 +28,7 @@ from .planner import PlanAgent
 from .session import Session
 from .stream import Streamer
 
-GRAMMAR = """open "Name"                 open or switch to an app (or a folder path) by name
+GRAMMAR = """open "Name"                 open or switch to an app by name, or open a folder or file by its path (a file opens in its usual app)
 press "label"               press the button, link, tab, checkbox or menu item with that label
 click "label"  |  click X Y  click an element by its label, or at X Y of the newest screenshot
 double "label" |  double X Y double-click;  right "label" | right X Y: right-click
@@ -65,7 +65,7 @@ look "the result"
 - End your lines with look after anything that changes the screen a lot (opening an app or a dialog, loading a page), unless you know exactly what it will show.
 - Before you copy numbers or text from the screen into anything, end with read, not look: the normal screenshots are too small to read figures reliably.
 - Name elements by their label (the words on them) rather than X Y. X Y only refers to the screen as you see it now.
-- Prefer the keyboard: open "App"; in a browser key cmd+l, type the address, key enter; cmd+n new, cmd+s save, cmd+o open, cmd+a select all. In Finder and in Open and Save dialogs, key cmd+shift+g then type a folder path and key enter.
+- Prefer the keyboard: open "App"; open "/full/path/file.ext" opens a file in its app at once (no Open dialog); in a browser key cmd+l, type the address, key enter; cmd+n new, cmd+s save, cmd+o open, cmd+a select all. In Finder and in Open and Save dialogs, key cmd+shift+g then type a folder path and key enter.
 - To save: key cmd+s, key cmd+a, type the full file name, key cmd+shift+g, type the folder path, key enter, then press "Save". Opening an app may bring back documents left open before: for a new document, key cmd+n (check the window's title before you type). In TextEdit, key cmd+alt+f shows Find and Replace: type "Find" "old words", type "Replace" "new words", then press "All". TextEdit saves rich text unless you first choose Format > Make Plain Text (key cmd+shift+t). Formatting keys (cmd+b, cmd+i) change the selected text, or what you type next: press them before the text, or select the text first. Use the keys, not the B and I buttons: a click there takes the typing focus off the text.
 - Calculator takes typed input: key escape clears it, then type "12*34=". In Finder, to select several files click the first and cmd+click each next one (a second plain click replaces the selection); then key cmd+c, open "the target folder's path" (cmd+down would open the selected files instead), and key cmd+v to copy them there (the originals stay) or key cmd+alt+v to move them (the originals go). Renaming in Finder (select, key enter) selects the name without its extension. To tag a file in Finder: right "the file", then click the tag's colour in that menu (click "Red").
 - When the task is complete and the screen shows it, write done with the answer or a short summary.

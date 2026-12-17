@@ -479,12 +479,23 @@ class DesktopAgent:
         path = Path(target).expanduser()
         if not path.is_absolute():
             path = SANDBOX / target
-        if path.is_dir() and (getattr(self.guard, "anywhere", False) or in_sandbox(str(path))):
+        allowed_place = getattr(self.guard, "anywhere", False) or in_sandbox(str(path))
+        if path.is_dir() and allowed_place:
             subprocess.run(["open", str(path)], capture_output=True)
             _until_front("Finder", min_seconds=0.3)
             return f"opened the folder {path.name} in Finder"
-        raise Refused("open_app opens these apps: " + ", ".join(sorted(a for a in APPS
-                      if a != BROWSER)) + "; or a folder inside cu-sandbox")
+        if path.is_file() and allowed_place:
+            # A file in the app that opens it by default, when that app is allowed: one line
+            # instead of the Open dialog's three to five turns.
+            app = _default_app(path)
+            if app in apps.values():
+                subprocess.run(["open", str(path)], capture_output=True)
+                _until_front(app, min_seconds=0.3)
+                return f"opened {path.name} in {app}"
+            raise Refused(f"{path.name} would open in {app or 'no app'}, which this agent may "
+                          "not use: open the app and its File > Open dialog instead")
+        raise Refused("open opens these apps: " + ", ".join(sorted(a for a in APPS
+                      if a != BROWSER)) + "; or a folder or file inside cu-sandbox")
 
     def check(self, instruction: str, actions: list[str], shot: Image.Image,
               scale: float = 1.0) -> tuple[bool, str, dict]:
@@ -734,6 +745,18 @@ class DesktopAgent:
         record({"step": "final", "seconds": 0, "result": "final screen"}, self._scaled(final), None)
         return {"status": status or "out of steps", "seconds": seconds, "steps": len(seconds),
                 "rejections": rejections, "consults": consults}
+
+
+def _default_app(path: Path) -> str:
+    """The name of the app that opens `path` when it is double-clicked ("" if none);
+    the iWork apps' "Creator Studio" bundles under their plain names."""
+    from AppKit import NSWorkspace
+    from Foundation import NSURL
+    url = NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(
+        NSURL.fileURLWithPath_(str(path)))
+    if url is None:
+        return ""
+    return Path(str(url.path())).stem.removesuffix(" Creator Studio")
 
 
 def _until_front(app: str, min_seconds: float = 0.15, timeout: float = 1.5) -> None:
