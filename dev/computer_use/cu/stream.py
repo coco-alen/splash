@@ -132,7 +132,7 @@ class Streamer:
         text = f"[screen at +{time.monotonic() - self.started:.1f} s] {self.describe()}"
         began = time.monotonic()
         self.session.append([{"role": "user", "content": [
-            {"type": "text", "text": text}, image_part(shot.resize((w, h), Image.LANCZOS))]}],
+            {"type": "text", "text": text}, image_part(shot.resize((w, h), Image.BILINEAR, reducing_gap=2.0))]}],
             prefill=True)
         with self._lock:
             self._sent_thumb, self._sent_at = thumb, time.monotonic()
@@ -152,7 +152,7 @@ class Streamer:
         w, h = self.points if full else self.size
         text = f"[screen at +{time.monotonic() - self.started:.1f} s] {self.describe()}"
         return {"role": "user", "content": [
-            {"type": "text", "text": text}, image_part(shot.resize((w, h), Image.LANCZOS))]}
+            {"type": "text", "text": text}, image_part(shot.resize((w, h), Image.BILINEAR, reducing_gap=2.0))]}
 
     def same_as_sent(self, shot: Image.Image) -> bool:
         """Whether `shot` shows what the last frame sent showed. Stricter than the stillness

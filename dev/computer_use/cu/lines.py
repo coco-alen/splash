@@ -414,9 +414,6 @@ class LineAgent(PlanAgent):
             # last action settles; a later change follows as one more frame. A screen that
             # shows nothing new goes in as a sentence, not a frame (no image to read in).
             ended = time.monotonic()
-            if self.acted is not None:  # the last action's quickest response, before grabbing
-                when, command, combo = self.acted
-                time.sleep(max(0.0, when + self._pause(command, combo)[0] - time.monotonic()))
             reply = [{"role": "assistant",
                       "content": "\n".join(ran) or MARKER.split(content)[0].strip()},
                      {"role": "user", "content": "\n".join(follow) or "Go on."}]
