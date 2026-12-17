@@ -223,6 +223,26 @@ The gap is now a settle of 0.26 s and a wait of 0.24 s for the frame's read-in t
 finish (medians). The number of turns decides the time: 60% of turns run a single
 action, and one task can take 4 turns in one run and 22 in the next.
 
+| Run | Change | Done | Wall time |
+|---|---|---|---|
+| v12c | asked for fewer one-line turns | 12/15 | 10.7 min |
+| v12d | nudge dropped; wait free on a still screen; typing at 8 ms a key | 10/15 | 8.4 min |
+| v12e | end check back (0.75 frame); no settle between in-place keystrokes | 12/15 | 12.7 min |
+| v12f | right-click menus found; a .txt name refused in a rich-text Save dialog | 12/15 | 9.9 min |
+
+Asking for more lines a turn did what it asked (turns of four or more actions went from
+18 to 49) and cost accuracy: blind runs through Finder's paste and rename dialogs failed
+and repeated. Without the end check two wrong dones ended tasks (a bold on the wrong line,
+"colour" replaced with nothing), so it is back, reading a 0.75 frame. The rest of v12's
+fixes came from reading failures: a right-click menu was invisible to the element table
+(no window has focus while it tracks; it hangs off the clicked list view), so `click
+"Red"` hit the sidebar's Red tag 25 turns running; the Go to Folder sheet had not taken
+focus when a path was typed, so the guard refused it; clicking TextEdit's bold checkbox
+takes the typing focus. With the model choosing a different path each run, single runs
+of 15 tasks move by two or three tasks and a minute or two without any change; the
+time per turn is what the harness controls, and it is now about 3 s including the
+model's own time, against 4.6 s in v10.
+
 ## The native mode
 
 A session API on the server, backed by a resident chain in the engine.
