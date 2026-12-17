@@ -14,6 +14,27 @@ splash serve --model unsloth/Qwen3.8-27B-GGUF:UD-Q4_K_M --port 8102   # another 
 .venv/bin/python -m cu app                             # dashboard of every run
 ```
 
+## Run one instruction on the real desktop (the demo)
+
+```
+# once, from the repository root: this branch's Splash server, with computer-use sessions
+./splash serve --model unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M --offline --port 8101
+
+# optional: let it ask Kimi (Inco) when stuck; the key stays out of the repository
+echo 'export INCO_API_KEY=...' > ~/.config/inco.env && chmod 600 ~/.config/inco.env
+
+.venv/bin/python -m cu do "Open Calculator and work out a 15% tip on 86.40"
+.venv/bin/python -m cu do --edge https://en.wikipedia.org "Who directed Inception, and where was he born?"
+```
+
+`cu do` runs the fastest pipeline by default: a few streamed command lines a turn,
+the screen streamed into one computer-use session (small changes as their region),
+steering refusals for known mistakes, a fresh-context check at the end, and Kimi at low
+effort when an Inco key is found (`--no-expert` turns it off). Files may be edited
+anywhere (`--sandbox` keeps them in ~/cu-sandbox); `--edge URL` gives it an InPrivate Edge
+window. Hands off the mouse and keyboard while it runs; the pointer in the top-left corner
+stops it. On the 15 desktop tasks it does all 15 in about 5 minutes (STREAMING.md).
+
 ## Two kinds of test
 
 **Probes** show the model one screenshot of a sandbox page, rendered by

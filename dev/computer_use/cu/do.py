@@ -25,6 +25,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from . import browser, control, guard
 from .desktop import DesktopAgent
@@ -35,6 +36,21 @@ from .suite import ROOT
 HARD_DENY = {"Code", "Visual Studio Code", "Electron", "Terminal", "iTerm2", "Claude",
              "ChatGPT", "Passwords", "System Settings", "Keychain Access"}
 DEMO_PROFILE = ROOT / ".browser-profiles" / "demo"
+DEFAULT_EXPERT = "kimi-k3.1-pro:fast"
+INCO_ENV = Path.home() / ".config" / "inco.env"
+
+
+def _inco_key() -> str:
+    """The Inco API key: $INCO_API_KEY, else an `export INCO_API_KEY=...` line in
+    ~/.config/inco.env (or the file $INCO_ENV names). Never stored in the repository."""
+    import os
+    import re
+    key = os.environ.get("INCO_API_KEY", "")
+    path = Path(os.environ.get("INCO_ENV", INCO_ENV))
+    if not key and path.is_file():
+        match = re.search(r"INCO_API_KEY=['\"]?([^'\"\s]+)", path.read_text())
+        key = match.group(1) if match else ""
+    return key
 EDGE_BINARY = "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
 
 
@@ -121,8 +137,11 @@ def main(argv=None):
                    help="let the agent use an InPrivate window of Microsoft Edge, opened on URL")
     p.add_argument("--max-steps", type=int, default=40)
     p.add_argument("--reasoning", help="reasoning_effort for the model")
-    p.add_argument("--expert", help="a large model asked when the agent is stuck (see README)")
-    p.add_argument("--countdown", type=float, default=5)
+    p.add_argument("--expert", default=DEFAULT_EXPERT,
+                   help="the large model asked when the agent is stuck (default %(default)s, used "
+                   "when an Inco key is found: $INCO_API_KEY or ~/.config/inco.env)")
+    p.add_argument("--no-expert", action="store_true", help="never ask the large model")
+    p.add_argument("--countdown", type=float, default=3)
     p.add_argument("--stepwise", action="store_true", help="decide every action with the "
                    "model, instead of a few streamed command lines at a time")
     args = p.parse_args(argv)
@@ -143,13 +162,9 @@ def main(argv=None):
     client = Client(args.model_port, args.reasoning, 8192)
     session = _has_sessions(args.model_port)
     expert = None
-    if args.expert:
-        import os
-
+    key = _inco_key()
+    if args.expert and not args.no_expert and key:
         from .expert import Expert
-        key = os.environ.get("INCO_API_KEY")
-        if not key:
-            sys.exit("--expert needs its API key in $INCO_API_KEY")
         expert = Expert(Client(None, "low", 8192, url="https://api.inco.ai/v1", api_key=key,
                                model=args.expert, timeout=180))
     try:
@@ -179,6 +194,8 @@ def main(argv=None):
                      "planning": planning,
                      "anywhere": g.anywhere, "allowed": sorted(guard.APPS)})
     run._write_meta()
+    print(("Kimi is consulted when the agent is stuck." if expert else
+           "No large model (no Inco key found, or --no-expert)."))
     print(f"Model: {client.model} on port {args.model_port}"
           f" ({'computer-use session' if session else 'chat requests'}"
           f"{', a few command lines at a time, screen streamed' if planning else ', step by step'})")
