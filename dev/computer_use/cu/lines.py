@@ -240,6 +240,11 @@ class LineAgent(PlanAgent):
                 and frontmost()[0] == "Finder" and not self._editing_text():
             raise Steer("Finder cannot cut files: select them, key cmd+c, open the target "
                           "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
+        if command == "type" and not self._read_done and re.search(
+                r"\b(largest|smallest|biggest|newest|oldest|most|least|total|sum|add them|"
+                r"how many|count)\b", self._instruction.lower()):
+            raise Steer("this task's answer depends on what the screen shows: end a turn with "
+                        "read first, to see it in full detail, then type")
         if command == "type" and not self._read_done:
             # Figures copied from a 0.6 frame get misread (158.75 as 150.75, v12l): a figure
             # that is not in the task must have been read in full detail first.
