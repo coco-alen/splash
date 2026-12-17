@@ -94,6 +94,18 @@ MARKER = re.compile(r"<\|?/?(tool_call|tool_response|think|im_end|im_start|endof
 MODCLICK = re.compile(r"^\s*(?:key\s+)?((?:cmd|shift)(?:\+(?:cmd|shift))*)\+click\b(.*)$", re.I)
 
 
+def layout() -> frozenset:
+    """The on-screen windows (sheets and menus are windows too), by owner, layer and frame
+    to 10 points: what an X Y on a screenshot depends on."""
+    from .guard import onscreen_windows
+    out = set()
+    for w in onscreen_windows():
+        b = w.get("kCGWindowBounds") or {}
+        out.add((str(w.get("kCGWindowOwnerName", "")), w.get("kCGWindowLayer", 0),
+                 *(round(b.get(k, 0) / 10) for k in ("X", "Y", "Width", "Height"))))
+    return frozenset(out)
+
+
 def parse(line: str):
     """(command, args) for a command line, or None for anything else. A click with cmd or
     shift held is ("click", ["mods=cmd", ...])."""
@@ -185,8 +197,10 @@ class LineAgent(PlanAgent):
         """Carry out one line. Returns the result text; raises Refused when it cannot."""
         from .capture import difference, thumbnail
         # X Y belongs to the screenshot the model saw: void it when the layout changed (a
-        # window or dialog opened), not when a row was only highlighted (~1 grey level).
-        moved = difference(turn_start_thumb, thumbnail(self.stream.latest)) >= 3.0
+        # window, sheet or menu opened, moved or closed; or the content moved a lot, rows
+        # shifting), not when text was typed or matches highlighted in place.
+        moved = layout() != self._layout or \
+            difference(turn_start_thumb, thumbnail(self.stream.latest)) >= 6.0
         coordinate, mods = None, []
         if args and args[0].startswith("mods="):
             mods, args = args[0][5:].split("+"), args[1:]
@@ -287,6 +301,7 @@ class LineAgent(PlanAgent):
             if turn - nudges > self.max_turns:
                 break
             start_thumb = thumbnail(stream.latest)
+            self._layout = layout()
             pending, ran, report, ending = [""], [], [], None
             first_line_at = None
 
