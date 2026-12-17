@@ -245,6 +245,8 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13g | a loop by shape needs three turns of it (thinking turns 14, from 23-31) | 15/15 | 5.2 min (144 turns, 2.17 s a turn) |
 | v13h | a settle counts stillness from the last change | 12/15 | 7.0 min (2.19 s a turn; the Mac locked itself during the last task) |
 | v13i | a frame's window list reused while the windows are the same; paste and format checks across turns | 13/15 | 7.5 min (2.29 s a turn; gap 0.61 s) |
+| v13j | frames captured at the screen's points; a read counts for the file in front; tagging by the right-click menu | 14/15 | 7.8 min (2.56 s a turn) |
+| v13k | a double-click settles like an open | 15/15 | 5.7 min (median task 16 s, 2.23 s a turn) |
 
 What v13 changed, and why it was faster:
 
