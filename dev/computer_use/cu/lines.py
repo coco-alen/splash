@@ -304,16 +304,18 @@ class LineAgent(PlanAgent):
                 args[-1].strip().lower() not in self._instruction.lower() and re.search(
                 r"\b(largest|smallest|biggest|newest|oldest|most|least|total|sum|add them|"
                 r"how many|count)\b", self._instruction.lower()):
-            raise Steer("this task's answer depends on what the screen shows: end a turn with "
-                        "read first, to see it in full detail, then type")
+            raise Steer("this task's answer depends on what the screen shows: bring the "
+                        "document or folder it comes from to the front and end a turn with "
+                        "read, then type")
         if command == "type" and not self._read_done:
             # Figures copied from a 0.6 frame get misread (158.75 as 150.75, v12l): a figure
             # that is not in the task must have been read in full detail first.
             figures = [f for f in re.findall(r"\d[\d.,]*\d", args[-1] if args else "")
                        if sum(c.isdigit() for c in f) >= 3 and f not in self._instruction]
             if figures:
-                raise Steer(f"you are typing figures from the screen ({figures[0]}): end a "
-                              "turn with read first, to see them in full detail")
+                raise Steer(f"you are typing figures from the screen ({figures[0]}): bring the "
+                            "document they come from to the front and end a turn with read, "
+                            "to see them in full detail")
         if command == "type" and args and re.fullmatch(r"[^/\\\n]+\.txt", args[-1].strip()) \
                 and frontmost()[0] == "TextEdit" and self._rich_text_save():
             raise Steer("this Save dialog saves rich text (its format reads Rich Text "
