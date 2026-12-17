@@ -485,7 +485,8 @@ class DesktopAgent:
         raise Refused("open_app opens these apps: " + ", ".join(sorted(a for a in APPS
                       if a != BROWSER)) + "; or a folder inside cu-sandbox")
 
-    def check(self, instruction: str, actions: list[str], shot: Image.Image) -> tuple[bool, str, dict]:
+    def check(self, instruction: str, actions: list[str], shot: Image.Image,
+              scale: float = 1.0) -> tuple[bool, str, dict]:
         messages = [
             {"role": "system", "content": VERIFY_PROMPT},
             {"role": "user", "content": [
@@ -493,7 +494,8 @@ class DesktopAgent:
                  "\n".join(actions[-30:]) + "\n\n" + windows_text(self.guard) +
                  _document_line(getattr(self.guard, "anywhere", False)) +
                  "\nThe screen now:"},
-                image_part(self._scaled(shot)),
+                image_part(shot.resize((round(self.width * scale), round(self.height * scale)),
+                                       Image.LANCZOS)),
             ]},
         ]
         reply = self.client.chat(messages, None, reasoning=self.check_reasoning)

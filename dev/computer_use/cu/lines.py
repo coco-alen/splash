@@ -145,7 +145,7 @@ class LineAgent(PlanAgent):
     """The planner's executor and accessibility lookups, driven a few lines at a time."""
 
     def __init__(self, client, guard, expert=None, max_turns: int = 25, lines_per_turn: int = 6,
-                 frame_scale: float = 0.6, verify_end: bool = False):
+                 frame_scale: float = 0.6, verify_end: bool = True):
         """`verify_end` has a fresh-context check confirm each done (3-4 s); without it a
         done is accepted when the model wrote it after seeing the screen its lines left."""
         super().__init__(client, guard)
@@ -353,7 +353,7 @@ class LineAgent(PlanAgent):
                 answer = ending[1]
                 self._settle()
                 complete, missing, verdict = self.actor.check(instruction, history,
-                                                              stream.latest)
+                                                              stream.latest, scale=0.75)
                 record({"step": f"check{turn:02d}", "seconds": verdict.get("seconds", 0),
                         "verify": verdict, "action": {"check": complete},
                         "result": "complete" if complete else f"not complete: {missing}"},
