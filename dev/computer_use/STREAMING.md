@@ -248,6 +248,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13j | frames captured at the screen's points; a read counts for the file in front; tagging by the right-click menu | 14/15 | 7.8 min (2.56 s a turn) |
 | v13k | a double-click settles like an open | 15/15 | 5.7 min (median task 16 s, 2.23 s a turn) |
 | v13l | no background grabs while the stream is paused | 15/15 | 7.6 min (2.55 s a turn; one 109 s finder_sort_pngs) |
+| v13m | a frame's text worked out beside its grab; the front title without a run-loop spin | 15/15 | 4.5 min (median task 15 s, 127 turns, 2.10 s a turn; frame build 0.10 s) |
 
 What v13 changed, and why it was faster:
 

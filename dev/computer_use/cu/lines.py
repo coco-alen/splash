@@ -534,8 +534,8 @@ class LineAgent(PlanAgent):
             else:
                 counts["frames"] += 1
                 region = None if full else stream.changed_region(shot)
-                if region is not None and self.crops and crops_in_a_row < 4 and \
-                        (region[2] - region[0]) * (region[3] - region[1]) <= 0.25:
+                if region is not None and self.crops and crops_in_a_row < 6 and \
+                        (region[2] - region[0]) * (region[3] - region[1]) <= 0.45:
                     crops_in_a_row += 1  # a small change: only its region goes in
                     counts["crops"] = counts.get("crops", 0) + 1
                 else:
