@@ -88,13 +88,16 @@ def _norm(text) -> str:
     return re.sub(r"\s+", " ", str(text or "")).strip().lower().rstrip(":…").strip()
 
 
-def find(table: Table, target: str):
-    """The listed element whose label (or value) best matches `target`, or None."""
+def find(table: Table, target: str, roles=None):
+    """The listed element whose label (or value) best matches `target`, or None; among
+    `roles` only, when given."""
     want = _norm(target)
     if not want:
         return None
     best, best_score = None, 0.0
     for e in table.elements:
+        if roles is not None and e.role not in roles:
+            continue
         for candidate in (e.label, e.value):
             have = _norm(candidate)
             if not have:
@@ -167,7 +170,7 @@ class PlanAgent:
 
     # --- executing one step ------------------------------------------------------
 
-    def _element(self, target: str, timeout: float = 1.2):
+    def _element(self, target: str, timeout: float = 1.2, roles=None):
         """The element labelled `target` in the frontmost window, waiting for it to appear."""
         end = time.monotonic() + timeout
         while True:
@@ -176,7 +179,7 @@ class PlanAgent:
                 self.table.read(pid)
             except Exception:
                 self.table.elements = []
-            element = find(self.table, target)
+            element = find(self.table, target, roles)
             if element is not None or time.monotonic() >= end:
                 return element
             if self.stream is not None and self.stream.still_for() >= 0.4:
@@ -233,8 +236,8 @@ class PlanAgent:
             return f"{held + '+' if held else ''}{kind} on {_describe(where)}"
         if kind == "type":
             text = str(step.get("text", ""))
-            if step.get("target"):
-                element = self._element(step["target"])
+            if step.get("target"):  # the field, not a button of the same name ("Replace")
+                element = self._element(step["target"], roles=TEXT_ROLES)
                 if element is None or element.role not in TEXT_ROLES:
                     raise Refused(f"no text field labelled {step['target']!r}")
                 x, y = element.center
