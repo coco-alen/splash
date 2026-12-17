@@ -332,7 +332,8 @@ class LineAgent(PlanAgent):
         opens a sheet or dialog needs its focus to move there before anything is typed."""
         if command == "key" and combo in SHEET_KEYS:
             return 0.35, 0.25
-        return {"open": (0.4, 0.3), "type": (0.05, 0.1), "wait": (0.0, 0.1),
+        return {"open": (0.4, 0.3), "double": (0.3, 0.25),  # a double-click opens things
+                "type": (0.05, 0.1), "wait": (0.0, 0.1),
                 "scroll": (0.1, 0.15)}.get(command, (0.12, 0.15))
 
     # --- the turns -------------------------------------------------------------------
