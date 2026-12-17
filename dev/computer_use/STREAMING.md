@@ -255,6 +255,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13q | cmd+f in TextEdit opens Find and Replace; a Save dialog's folder held to the task's | 14/15 | 6.7 min (2.20 s a turn, gap 0.47 s) |
 | v13r | two unnamed types in a row refused in the Find bar | 14/15 | 6.6 min (gap 0.48 s) |
 | v13s | the cursor left out of the layout that voids X Y; no check rejection on half-seen text | 14/15 | 5.4 min (median task 16 s) |
+| v13t | turns ended by a steering refusal do not count against the task (up to 5) | 15/15 | 4.8 min (median task 14 s, 2.07 s a turn) |
 
 What v13 changed, and why it was faster:
 
