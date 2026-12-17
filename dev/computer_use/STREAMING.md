@@ -265,6 +265,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v14a | the end check's whole screen at 0.6 (its front-window crop has the detail): 19 s of checks, from ~35 | 14/15 | 7.4 min (median task 13 s) |
 | v14b | a typed path needs no read | 15/15 | 5.1 min (median task 13 s) |
 | v14c | typing in Finder with no name field open refused | 14/15 | 5.4 min (median task 15 s) |
+| v14d | Calculator's Delete allowed; read checks only for tasks that name a file | 13/15 | 7.1 min (median task 20 s): textedit_replace typed both words into Find with enter between; budget_sum typed 1858 for 1850 after a read |
 
 What v13 changed, and why it was faster:
 
