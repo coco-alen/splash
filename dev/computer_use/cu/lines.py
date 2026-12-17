@@ -114,6 +114,15 @@ def finder_selection() -> int:
         return -1
 
 
+def front_owner() -> str:
+    """The app of the front window (the first ordinary window of the list)."""
+    from .guard import onscreen_windows
+    for w in onscreen_windows():
+        if w.get("kCGWindowLayer", 0) == 0 and (w.get("kCGWindowBounds") or {}).get("Height", 0) > 40:
+            return str(w.get("kCGWindowOwnerName") or "")
+    return ""
+
+
 def front_title() -> str:
     """The title of the front window ("budget.csv", "Calculator"): the first ordinary window
     of the list, which runs front to back (no frontmost() call and its 20 ms run-loop spin)."""
@@ -575,7 +584,8 @@ class LineAgent(PlanAgent):
                 parts["early_settle"] = round(time.monotonic() - ended, 2)
             full = kind == "read"  # small text to read: this frame at the screen's points
             title = front_title()
-            if full:
+            if full and (re.search(r"\.[A-Za-z0-9]{1,5}$", title) or front_owner() == "Finder"):
+                # a read counts when it shows a document or a folder's files, not Calculator
                 self._read_done, self._read_title = True, title
             elif re.search(r"\.[A-Za-z0-9]{1,5}$", title) and title != self._read_title:
                 self._read_done = False  # a file opened since the read: read it too
