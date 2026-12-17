@@ -244,7 +244,14 @@ class PlanAgent:
                     control.click(x, y)
                 time.sleep(0.15)
             app = self.guard.keyboard(text=text)
-            if self._file_name_field(text):
+            if step.get("target") and element.role in ("AXTextField", "AXSearchField",
+                                                       "AXComboBox"):
+                # type "Find" "colour": the field's text becomes this (it may hold an old
+                # search: TextEdit's Find field keeps the last one, across launches)
+                self.guard.keyboard("cmd+a")
+                control.key("cmd+a", strict=False)
+                time.sleep(0.05)
+            elif self._file_name_field(text):
                 # A Save dialog's or a Finder rename's field holds a name with its extension
                 # selected apart: replace all of it, or "total.txt" becomes "total.txt.txt".
                 self.guard.keyboard("cmd+a")
