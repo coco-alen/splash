@@ -266,7 +266,8 @@ class Guard:
                           "(press escape to close a pop-up)")
         label = " ".join(str(element.get(k, "")) for k in ("title", "description")).lower()
         if element.get("role") in ("AXMenuItem", "AXButton", "AXMenuButton") and \
-                any(word in label for word in DESTRUCTIVE) and not self._sandbox_web(owner, pid):
+                any(word in label for word in DESTRUCTIVE) and not self._sandbox_web(owner, pid) \
+                and owner != "Calculator":  # its Delete key takes back a digit, nothing more
             raise Refused(f"'{label.strip()}' would delete, send or end something; this agent "
                           "may not do that without the user")
         if owner == "Dock" and element.get("role") == "AXDockItem":
