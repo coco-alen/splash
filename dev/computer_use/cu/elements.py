@@ -104,6 +104,9 @@ class Table:
                 for menu in _attr(item, "AXChildren") or []:
                     if _attr(menu, "AXRole") == "AXMenu" and _frame(menu):
                         roots.insert(0, menu)
+        for child in _attr(app, "AXChildren") or []:  # an open context menu: before the window,
+            if _attr(child, "AXRole") == "AXMenu" and _frame(child):  # whose sidebar may hold
+                roots.insert(0, child)  # the same labels ("Red" is a menu's tag and a sidebar tag)
         focused = _attr(app, "AXFocusedUIElement")
         out, queue, seen = [], list(roots), 0
         while queue and len(out) < self.limit and seen < self.budget:
