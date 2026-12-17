@@ -102,8 +102,9 @@ def find(table: Table, target: str, roles=None):
             have = _norm(candidate)
             if not have:
                 continue
-            if have == want:
-                score = 3.0
+            if have == want:  # of equal labels, a text field: clicked to type into
+                score = 3.3 if e.role in TEXT_ROLES else 3.0  # (TextEdit's Replace field
+                # beside its Replace checkbox and button)
             elif have.startswith(want) or (want.startswith(have) and len(have) >= 4):
                 score = 2.0
             elif want in have:
