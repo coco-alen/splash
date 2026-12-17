@@ -37,7 +37,7 @@ type "text"                 type into the focused field ("\\n" for a new line)
 type "label" "text"         type into the field with that label
 key cmd+s                   press a key or combination (enter, escape, tab, cmd+l, cmd+shift+g)
 scroll down 5 | scroll up 5 scroll the frontmost window by notches
-wait 2                      wait until the screen holds still (at most 2 seconds)
+wait 1                      wait until the screen holds still (at most 1 second)
 expect "words"              these words must be on screen now (else you are called again)
 look "what"                 stop here: you get the newest screen to read it
 help "question"             ask a stronger model for advice (when you are stuck)
@@ -152,6 +152,11 @@ class LineAgent(PlanAgent):
                           else 1.0, 10.0)
             self.stream.settle_after(began, at_least=0.2, still=0.35, timeout=seconds)
             return f"waited {time.monotonic() - began:.1f} s", {"action": "wait"}
+        if command in ("press", "click") and args and \
+                re.fullmatch(r"use \.\w{1,5}", " ".join(args).strip().lower()):
+            raise Refused("changing a file's extension does not convert it: save it in that "
+                          "format instead (in TextEdit key cmd+shift+t makes plain text, then "
+                          "save)")
         if command == "press" and len(args) == 1 and args[0].lower() in KEYS:
             command = "key"  # press "Escape": a key, not a label
         step = {"open": lambda: {"action": "open_app", "text": " ".join(args)},
