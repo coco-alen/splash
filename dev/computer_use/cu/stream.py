@@ -97,7 +97,7 @@ class Streamer:
         end = time.monotonic() + timeout
         quiet_since, last = time.monotonic(), thumbnail(self.grab())
         while time.monotonic() < end and time.monotonic() - quiet_since < still:
-            time.sleep(0.08)
+            time.sleep(0.04)  # a grab itself takes ~50 ms
             thumb = thumbnail(self.grab())
             if difference(last, thumb) >= self.threshold:
                 quiet_since = time.monotonic()

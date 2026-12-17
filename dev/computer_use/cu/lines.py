@@ -294,7 +294,7 @@ class LineAgent(PlanAgent):
         if command == "key" and combo in SHEET_KEYS:
             return 0.35, 0.25
         return {"open": (0.4, 0.3), "type": (0.05, 0.1), "wait": (0.0, 0.1),
-                "scroll": (0.1, 0.15)}.get(command, (0.15, 0.2))
+                "scroll": (0.1, 0.15)}.get(command, (0.12, 0.15))
 
     # --- the turns -------------------------------------------------------------------
 
