@@ -255,9 +255,12 @@ class LineAgent(PlanAgent):
             if report:
                 follow.insert(0, "What ran:\n" + "\n".join(report))
             asked = kind == "help"
-            if (asked or broken >= 3 or rejections >= 2 or (failed and thought)) and \
+            halfway = turn == self.max_turns // 2  # half the turns gone without finishing
+            if (asked or broken >= 3 or rejections >= 2 or (failed and thought) or halfway) and \
                     self.expert is not None and self.expert.available():
-                reason = ending[1] if asked else "its last turns did not work"
+                reason = ending[1] if asked else (
+                    "it has used half its turns without finishing" if halfway and not failed
+                    else "its last turns did not work")
                 advice = self.expert.advise(instruction, reason, history, [],
                                             windows_text(self.guard, allowed_only=True),
                                             stream.latest.resize((self.width, self.height)),

@@ -117,6 +117,29 @@ for tasks the plan can see through; for the rest the next step is a middle way:
 plan a few steps, and have the model glance at the (already streamed) frame after
 each step that changes the screen a lot, a short yes-or-replan answer.
 
+## A few streamed command lines at a time (v10, the default of `cu do`)
+
+From open-skydive's planner loop: the model writes short command lines
+(`open "App"`, `press "label"`, `click X Y`, `type "text"`, `key cmd+s`,
+`expect`, `look`, `help`, `done`) with thinking off; the decision streams
+(`/v1/computer/decide` with `stream: true`) and each line runs the moment it is
+complete; it writes only the lines it is sure of before it must see the screen,
+and its reply, what ran and the new screenshot go into the session at once, read
+in while the last action settles. When it stalls it climbs a ladder: a repeated
+or failed turn is followed by one turn with thinking on (low effort), then Kimi
+is consulted (after a failed thinking turn, three broken turns, two rejected
+ends, or half the turn budget). Typing a file name into a one-line field selects
+the field first (no more "total.txt.txt"), the final check runs at low effort,
+and frames go in at 3/4 of the screen's points (~820 image tokens).
+
+| Run (15 desktop tasks, Qwen4 local, Kimi when stuck) | Done | Kimi consults | Wall time | Median task |
+|---|---|---|---|---|
+| Step by step (v8) | 14/15 | - | 18.1 min | 52 s |
+| Lines, no loop handling | 8/15 | - | 18.1 min | 64 s |
+| + the escalation ladder | 13/15 | 4 | 19.3 min | 68 s |
+| + low-effort check, 3/4 frames | 11/15 | 4 | 13.8 min | 58 s |
+| + file-name fields selected, Kimi at half the turns | 13/15 | 4 | 14.6 min | 29 s |
+
 ## The native mode
 
 A session API on the server, backed by a resident chain in the engine.

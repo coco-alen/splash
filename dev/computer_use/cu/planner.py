@@ -224,6 +224,12 @@ class PlanAgent:
                     control.click(x, y)
                 time.sleep(0.15)
             app = self.guard.keyboard(text=text)
+            if self._file_name_field(text):
+                # A Save dialog's or a Finder rename's field holds a name with its extension
+                # selected apart: replace all of it, or "total.txt" becomes "total.txt.txt".
+                self.guard.keyboard("cmd+a")
+                control.key("cmd+a", strict=False)
+                time.sleep(0.05)
             control.type_text(text)
             return f"typed {len(text)} characters into {app}"
         if kind == "key":  # models put the key in text or in target
@@ -256,6 +262,16 @@ class PlanAgent:
         if action.get("action") != "left_click" or not action.get("coordinate"):
             return None
         return self.actor._point(action["coordinate"])
+
+    @staticmethod
+    def _file_name_field(text: str) -> bool:
+        """Typing a file name (name.ext, one line) into a single-line text field."""
+        if "\n" in text or not re.fullmatch(r"[^/\\]+\.[A-Za-z0-9]{1,5}", text.strip()):
+            return False
+        from .guard import focused
+        _, pid = frontmost()
+        role, _, _ = focused(pid)
+        return role in ("AXTextField", "AXComboBox")
 
     def _expected(self, expect: str, timeout: float = 3.0) -> bool:
         """Whether `expect` is on screen: the frontmost app, or text of its window, whole or
