@@ -232,6 +232,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v12g | bold by cmd+b; Finder's copy and move stated side by side | 14/15 | 9.5 min (median task 21 s) |
 | v12h | frames as JPEG (encode ~10 ms, not ~36); click-label parsing | 15/15 | 7.1 min (median task 19 s, 2.87 s a turn, gap 0.71 s) |
 | v12i | thinking capped at 384 tokens, the check at 256 | 14/15 | 10.2 min (three wrong check rejections, 25 turns lost) |
+| v12j | X Y void on a window layout change, not a highlight; the check scoped to the task's document | 14/15 | 10.3 min |
 
 Asking for more lines a turn did what it asked (turns of four or more actions went from
 18 to 49) and cost accuracy: blind runs through Finder's paste and rename dialogs failed
