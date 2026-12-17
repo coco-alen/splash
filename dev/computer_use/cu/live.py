@@ -65,7 +65,7 @@ def ensure_server(port: int, model: str, log=print) -> None:
 class Live:
     def __init__(self, agent, run: Run, anywhere: bool, say=None, log=print):
         self.agent, self.run, self.anywhere = agent, run, anywhere
-        self.say = say or (lambda text: None)  # spoken commentary, when there is a voice
+        self.say = say or (lambda text, kind="say": None)  # spoken, when there is a voice
         self.log = log
         self.commands: queue.Queue = queue.Queue()
         self.notes: list[str] = []  # what was asked and how it ended, for a rebuilt session
@@ -153,6 +153,10 @@ class Live:
         self.session.append([{"role": "assistant", "content": closing},
                              {"role": "user", "content": told + " Wait for the next task."}],
                             prefill=True)
+        self.say(answer if status == "success" and answer else
+                 {"success": "Done.", "stopped": "Stopped.",
+                  "out of turns": "I could not finish that."}.get(status, "That did not work."),
+                 "done")
         self.log(f"  => {status} in {wall:.0f} s, {outcome['steps']} turns"
                  + (f": {answer}" if answer else ""))
         return outcome
@@ -162,6 +166,7 @@ class Live:
     def loop(self, until_empty: bool = False) -> None:
         self.warm()
         self.log("Ready. Type a task and press return (\"stop\" stops one; Ctrl+C quits).")
+        self.say("Ready.", "event")
         while True:
             try:
                 text = self.commands.get(timeout=1.0)
@@ -208,6 +213,16 @@ def main(argv=None):
                    help="the large model asked when the agent is stuck (default %(default)s, "
                    "used when an Inco key is found: $INCO_API_KEY or ~/.config/inco.env)")
     p.add_argument("--no-expert", action="store_true", help="never ask the large model")
+    p.add_argument("--no-voice", action="store_true",
+                   help="typed commands only: no microphone, no speech")
+    p.add_argument("--quiet", action="store_true", help="listen, but do not speak")
+    p.add_argument("--language", help="the language you speak, such as en or Chinese "
+                   "(default: detected)")
+    p.add_argument("--voice", default="ryan", help="the speaker (default %(default)s; "
+                   "aiden, dylan, eric, ono_anna, ryan, serena, sohee, uncle_fu, vivian)")
+    p.add_argument("--omni", metavar="PATH", help="the splash-omni command, if not on PATH")
+    p.add_argument("--asr-port", type=int, default=8178)
+    p.add_argument("--tts-port", type=int, default=8179)
     p.add_argument("--task", action="append", default=[], metavar="TEXT",
                    help="run this task and quit (may be repeated): for scripts and tests")
     args = p.parse_args(argv)
@@ -250,7 +265,25 @@ def main(argv=None):
     print(f"Model: {client.model} on port {args.model_port}; "
           + ("Kimi is asked when the agent is stuck." if expert else "no large model."))
     print(f"Watch: http://127.0.0.1:{args.port}/run/{run.name}")
-    live = Live(agent, run, g.anywhere)
+    mouth = ears = None
+    voice = not args.no_voice and not args.task
+    if voice:
+        from .voice import Ears, Mouth, ensure_speech
+        ensure_speech(args.asr_port, None if args.quiet else args.tts_port, args.omni)
+        if not args.quiet:
+            mouth = Mouth(args.tts_port, args.voice, args.language)
+            agent.say = mouth.say
+    live = Live(agent, run, g.anywhere, say=mouth.say if mouth else None)
+    if voice:
+        def heard(text, waited):
+            print(f"  heard ({waited * 1000:.0f} ms after you stopped): {text}", flush=True)
+            live.submit(text)
+
+        ears = Ears(args.asr_port, heard, mouth=mouth, language=args.language).start()
+        print("Listening: say a task. \"Stop\" stops one. "
+              + ("" if mouth is None or not mouth.open_air else
+                 "(On the Mac's speakers I cannot hear you while I speak; headphones lift "
+                 "that.)"))
 
     def typed():
         for line in sys.stdin:
@@ -266,6 +299,8 @@ def main(argv=None):
         print("\nStopping.")
     finally:
         agent.interrupt.set()
+        if ears is not None:
+            ears.stop()
         live.close()
     return 0
 

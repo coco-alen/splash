@@ -28,10 +28,10 @@ screen -> Streamer -> resident session (Qwen4, Splash) -> command lines -> guard
 
 | # | Step | What it gives | State |
 |---|---|---|---|
-| A | `cu live`, typed commands: one resident session, task after task, a new command interrupts the running one | continuous operation (roadmap 5); the base for voice | next |
-| B | Streaming input: the screen keeps going into the session while idle; a turn starts deciding while the screen settles and is redone if the screen changed | roadmap 1 | after A |
-| C | Voice in: microphone, energy VAD, Qwen3-ASR 0.6B on splash-omni, speculative transcription while you still speak, an instant grammar for stop / wait / go on | roadmap 3 | after A |
-| D | Voice out: Qwen3-TTS 0.6B on splash-omni, streamed; one short sentence at a task's start, at a refusal or a change of plan, and at its end | roadmap 4 | after C |
+| A | `cu live`, typed commands: one resident session, task after task, a new command interrupts the running one | continuous operation (roadmap 5); the base for voice | done: three tasks in a row at 4-5 s each, follow-ups understood, first line 0.1 s into a task |
+| B | Streaming input: the screen keeps going into the session while idle; a turn starts deciding while the screen settles and is redone if the screen changed | roadmap 1 | idle streaming done (with A); deciding while the screen settles is next |
+| C | Voice in: microphone, energy VAD, Qwen3-ASR 0.6B on splash-omni, speculative transcription while you still speak, an instant grammar for stop / wait / go on | roadmap 3 | built, tested on synthetic speech (three of three utterances, transcript ready when the silence ends); not yet on a real microphone |
+| D | Voice out: Qwen3-TTS 0.6B on splash-omni, streamed; one short sentence at a task's start, at a refusal or a change of plan, and at its end | roadmap 4 | built: `say` lines, the task's answer, "I'm stuck"; first audio 45 ms; not yet heard on the speakers |
 | E | Expert: on by default with a key, `--no-expert` off, several recent frames instead of one, asked in the background so the local model keeps working | roadmap 2 | after A |
 | F | All apps: the allow-list becomes a deny-list, with the rules below | roadmap 6 | last, on the user's word |
 
@@ -85,3 +85,18 @@ stay, whatever the app:
 - screenshots that leave the Mac (to Kimi) show only the frontmost app's windows, and
   none at all from Mail, Messages, Notes, Photos, banking or password apps unless you
   allow it per app; with `--no-expert` nothing leaves the Mac.
+
+## Measured (2026-12-17, M5 Pro, beside Qwen4-35B)
+
+| | |
+|---|---|
+| Qwen3-ASR 0.6B, a 4 s sentence | 25 ms; a 1.5 s "Stop." 17 ms |
+| End of speech to transcript | the end-of-speech silence itself (0.55 s): the transcript is made at 0.24 s of silence and kept if nothing follows |
+| Qwen3-TTS 0.6B, first audio | 16 ms at the server, 45 ms through the client; a 3 s sentence is whole in 0.5 s |
+| A spoken task's first action after its transcript | 0.1 s (the idle screen is already in the session) |
+| Memory | each speech server must be started with `--lanes 1 --max-memory 4G`: the default 8 lanes reserve 14 GiB and Metal runs out beside the language model |
+
+One fault seen in Splash Omni: with the 4 GiB cap, a transcription that runs to its length
+limit stops the engine ("length-finished DoneEvent has 183 tokens; expected the maximum
+4096"); it restarts in 5 s, and `transcribe` retries. Qwen3-TTS given "draft dot txt to
+final dot txt" spoke 20 s of nonsense: answers with file names in them may come out odd.
