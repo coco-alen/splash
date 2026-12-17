@@ -238,7 +238,7 @@ def main(argv=None):
     if planning:
         model = sum(outcome["seconds"])
         print(f"Model: {len(outcome['seconds'])} turns, {model:.1f} s"
-              + (f", {outcome['consults']} consults of the expert" if outcome.get("consults")
+              + (f", {len(outcome['consults'])} consults of the expert" if outcome.get("consults")
                  else "") + "; screen stream: "
               f"{outcome['frames']} frames read in {outcome['prefill_seconds']} s, alongside")
     # Apps autosave untitled documents to iCloud, even ones the agent left unsaved.

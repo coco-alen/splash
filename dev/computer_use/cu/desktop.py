@@ -242,6 +242,8 @@ def jpeg(image: Image.Image) -> bytes:
 
 
 class DesktopAgent:
+    check_reasoning = None  # reasoning_effort of the "is it done?" check; None: the client's
+
     def __init__(self, client, guard: Guard, history_images: int = 3, verify: int = 2,
                  ax: bool = False, grounder=None, expert=None, elements: bool = False,
                  stream: bool = False, rebase_tokens: int = 90000, session: bool = False):
@@ -494,7 +496,7 @@ class DesktopAgent:
                 image_part(self._scaled(shot)),
             ]},
         ]
-        reply = self.client.chat(messages, None)
+        reply = self.client.chat(messages, None, reasoning=self.check_reasoning)
         text = reply.content.strip()
         try:
             start, end = text.index("{"), text.rindex("}") + 1

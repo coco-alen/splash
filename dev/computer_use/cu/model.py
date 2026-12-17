@@ -123,13 +123,14 @@ class Client:
         with urllib.request.urlopen(request, timeout=10) as r:
             return json.load(r)["data"][0]["id"]
 
-    def chat(self, messages, tools, max_tokens: int | None = None) -> Reply:
+    def chat(self, messages, tools, max_tokens: int | None = None,
+             reasoning: str | None = None) -> Reply:
         body = {"model": self.model, "messages": messages,
                 "max_tokens": max_tokens or self.max_tokens, "temperature": 0}
         if tools:
             body["tools"] = tools
-        if self.reasoning:
-            body["reasoning_effort"] = self.reasoning
+        if reasoning or self.reasoning:
+            body["reasoning_effort"] = reasoning or self.reasoning
         if self.thinking_budget:
             body["thinking_token_budget"] = self.thinking_budget
         request = urllib.request.Request(self.url + "/chat/completions",

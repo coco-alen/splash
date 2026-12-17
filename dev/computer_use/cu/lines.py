@@ -91,8 +91,11 @@ def parse(line: str):
 class LineAgent(PlanAgent):
     """The planner's executor and accessibility lookups, driven a few lines at a time."""
 
-    def __init__(self, client, guard, expert=None, max_turns: int = 25, lines_per_turn: int = 6):
+    def __init__(self, client, guard, expert=None, max_turns: int = 25, lines_per_turn: int = 6,
+                 frame_scale: float = 0.75):
         super().__init__(client, guard)
+        self.frame_scale = frame_scale
+        self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
         self.expert, self.max_turns, self.lines_per_turn = expert, max_turns, lines_per_turn
 
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
@@ -100,8 +103,10 @@ class LineAgent(PlanAgent):
                           [{"role": "system", "content": system_prompt(anywhere, browser)},
                            {"role": "user", "content": f"Task: {instruction}"}],
                           [], reasoning_effort="none", max_tokens=400)
+        # Frames at 3/4 of the screen's points (about 820 image tokens, not 1,450): steps
+        # name elements by label, and X Y stays on the 0-1000 grid.
         stream = Streamer(session, lambda: windows_text(self.guard) +
-                          _document_line(anywhere)).start()
+                          _document_line(anywhere), scale=self.frame_scale).start()
         self.stream = stream
         try:
             return self._turns(session, stream, record, instruction)
@@ -161,7 +166,8 @@ class LineAgent(PlanAgent):
 
         from .capture import thumbnail
         seconds, history, answer = [], [], ""
-        n, broken, rejections, consults, status = 0, 0, 0, 0, None
+        n, broken, rejections, consults, status = 0, 0, 0, [], None
+        think, thought, patterns = False, False, []
         watch = time.time()
         stream.paused.set()  # frames go in at the turns' ends, below, not on their own
         began = time.monotonic()
@@ -187,7 +193,11 @@ class LineAgent(PlanAgent):
                 return ending is None
 
             began = time.monotonic()
-            content, usage, took, finished = session.stream(on_text)
+            # The ladder: no thinking while things work; thinking for the turn after a
+            # failure; the large model after repeated ones (below).
+            content, usage, took, finished = session.stream(
+                on_text, **({"reasoning_effort": "low", "max_tokens": 1500} if think else {}))
+            thought, think = think, False
             if ending is None and pending[0].strip() and self._take(pending[0]):
                 ending = self._do(pending[0], ran, report, start_thumb, record, history)
             seconds.append(took)
@@ -208,6 +218,10 @@ class LineAgent(PlanAgent):
                 break
             follow = []
             kind = ending[0] if ending else "continue"
+            # The same lines as a turn that did not work (quoted names aside): a loop.
+            pattern = tuple(re.sub(r'"[^"]*"', '""', line) for line in ran)
+            looped = bool(ran) and pattern in patterns[-3:]
+            patterns.append(pattern)
             if kind == "done":
                 answer = ending[1]
                 self._settle()
@@ -229,19 +243,26 @@ class LineAgent(PlanAgent):
             elif kind == "broke":
                 broken += 1
                 follow.append(f"This line did not work: {ending[1]}")
+            elif looped and kind != "look":
+                broken += 1
             else:
                 broken = 0
+            if looped:
+                follow.append("You wrote the same lines as before and they did not get the task "
+                              "done. Stop and think about why, then do it another way.")
+            failed = kind in ("broke", "done") or looped
+            think = failed and not thought  # one thinking turn first
             if report:
                 follow.insert(0, "What ran:\n" + "\n".join(report))
             asked = kind == "help"
-            if (asked or broken >= 2 or rejections >= 2) and self.expert is not None \
-                    and self.expert.available():
+            if (asked or broken >= 3 or rejections >= 2 or (failed and thought)) and \
+                    self.expert is not None and self.expert.available():
                 reason = ending[1] if asked else "its last turns did not work"
                 advice = self.expert.advise(instruction, reason, history, [],
                                             windows_text(self.guard, allowed_only=True),
                                             stream.latest.resize((self.width, self.height)),
                                             self.width, self.height)
-                consults += 1
+                consults.append({k: advice[k] for k in ("reason", "seconds", "usage")})
                 print(f"  expert ({advice['seconds']}s): {advice['advice']}", flush=True)
                 follow.append(f"Advice from a stronger model: {advice['advice']}")
                 broken = 0

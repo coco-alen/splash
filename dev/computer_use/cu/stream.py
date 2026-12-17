@@ -22,13 +22,15 @@ from .model import image_part
 
 class Streamer:
     def __init__(self, session, describe, every: float = 0.15, hold: float = 0.25,
-                 threshold: float = 0.8, max_rate: float = 2.0):
+                 threshold: float = 0.8, max_rate: float = 2.0, scale: float = 1.0):
         """`session.append(messages, prefill)` takes the frames; `describe()` gives the
         text that goes with one (the frontmost app and windows)."""
         self.session, self.describe = session, describe
         self.every, self.hold, self.threshold = every, hold, threshold
         self.min_gap = 1.0 / max_rate
-        self.size = screen_points()
+        # Frames go in at `scale` of the screen's size in points: fewer image tokens to read.
+        w, h = screen_points()
+        self.size = (round(w * scale), round(h * scale))
         self.started = time.monotonic()
         self._lock = threading.Lock()
         self._send_lock = threading.Lock()  # the thread and flush() never send at once
