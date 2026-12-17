@@ -209,6 +209,11 @@ class LineAgent(PlanAgent):
                 and frontmost()[0] == "Finder" and not self._editing_text():
             raise Refused("Finder cannot cut files: select them, key cmd+c, open the target "
                           "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
+        if command == "type" and args and re.fullmatch(r"[^/\\\n]+\.txt", args[-1].strip()) \
+                and frontmost()[0] == "TextEdit" and self._rich_text_save():
+            raise Refused("this Save dialog saves rich text (its format reads Rich Text "
+                          "Document), so the file would not be plain text: key escape, key "
+                          "cmd+shift+t (Make Plain Text), then key cmd+s again")
         if command == "press" and len(args) == 1 and args[0].lower() in KEYS:
             command = "key"  # press "Escape": a key, not a label
         step = {"open": lambda: {"action": "open_app", "text": " ".join(args)},
@@ -462,6 +467,15 @@ class LineAgent(PlanAgent):
             at_least, still = self._pause(command)
             self.stream.settle_after(when, at_least=at_least, still=still)
             self.acted = None
+
+    def _rich_text_save(self) -> bool:
+        """Whether TextEdit's Save dialog is up with its format set to rich text."""
+        try:
+            self.table.read(frontmost()[1])
+        except Exception:
+            return False
+        return any("rich text document" in f"{e.label} {e.value}".lower()
+                   for e in self.table.elements)
 
     @staticmethod
     def _editing_text() -> bool:
