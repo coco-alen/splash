@@ -314,6 +314,10 @@ class LineAgent(PlanAgent):
                     and "move" not in words:
                 raise Steer("the task says copy: cmd+alt+v would move the original away; "
                               "key cmd+v copies")
+        if command == "key" and " ".join(args).lower().replace(" ", "") in ("cmd+f",
+                                                                          "command+f") and \
+                frontmost()[0] == "TextEdit":
+            args = ["cmd+alt+f"]  # Find and Replace: both fields up, no Replace box to toggle
         if command == "press" and len(args) == 1 and args[0].lower() in KEYS:
             command = "key"  # press "Escape": a key, not a label
         step = {"open": lambda: {"action": "open_app", "text": " ".join(args)},
