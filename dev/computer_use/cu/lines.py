@@ -107,7 +107,7 @@ class LineAgent(PlanAgent):
     """The planner's executor and accessibility lookups, driven a few lines at a time."""
 
     def __init__(self, client, guard, expert=None, max_turns: int = 25, lines_per_turn: int = 6,
-                 frame_scale: float = 0.75):
+                 frame_scale: float = 0.6):
         super().__init__(client, guard)
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
@@ -120,7 +120,8 @@ class LineAgent(PlanAgent):
                           [{"role": "system", "content": system_prompt(anywhere, browser)},
                            {"role": "user", "content": f"Task: {instruction}"}],
                           [], reasoning_effort="none", max_tokens=400)
-        # Frames at 3/4 of the screen's points (about 820 image tokens, not 1,450): steps
+        # Frames at 0.6 of the screen's points (about 530 image tokens, 0.44 s to read in,
+        # not 1,450 and 1.4 s): steps
         # name elements by label, and X Y stays on the 0-1000 grid.
         stream = Streamer(session, lambda: windows_text(self.guard) +
                           _document_line(anywhere), scale=self.frame_scale).start()
@@ -204,7 +205,7 @@ class LineAgent(PlanAgent):
         counts = {"frames": 0, "second_frames": 0, "unchanged": 0, "thinking_turns": 0,
                   "app_changed": 0}
         self.counts = counts
-        gap = 0.0
+        gap, gap_parts = 0.0, {}
         watch = time.time()
         stream.paused.set()  # frames go in at the turns' ends, below, not on their own
         began = time.monotonic()
@@ -252,6 +253,7 @@ class LineAgent(PlanAgent):
             record({"step": f"turn{turn:02d}", "seconds": took, "action": {"lines": ran},
                     "content": content, "usage": usage, "result": str(ending),
                     "timing": {"turn": time.monotonic() - began, "gap_before": gap,
+                               "gap_parts": gap_parts,
                                "first_line": (first_line_at or time.monotonic()) - began}},
                    self._marked(stream.latest, []), None)
             print(f"  turn {turn} ({took:.1f}s, first line at "
@@ -272,7 +274,7 @@ class LineAgent(PlanAgent):
                     {"role": "assistant", "content": MARKER.split(content)[0].strip() or "-"},
                     {"role": "user", "content": "Write command lines only, one per line, no "
                      "other text."}], prefill=True)
-                gap = 0.0
+                gap, gap_parts = 0.0, {}
                 continue
             follow = []
             kind = ending[0] if ending else "continue"
@@ -343,9 +345,11 @@ class LineAgent(PlanAgent):
                       "content": "\n".join(ran) or MARKER.split(content)[0].strip()},
                      {"role": "user", "content": "\n".join(follow) or "Go on."}]
             shot = stream.grab()
+            parts = {}
             if self.acted is not None and stream.same_as_sent(shot):
                 self._settle()  # its effect may not show yet: wait before choosing
                 shot = stream.grab()
+                parts["early_settle"] = round(time.monotonic() - ended, 2)
             if stream.same_as_sent(shot):
                 counts["unchanged"] += 1
                 reply[1]["content"] += ("\nThe screen has not changed since your last "
@@ -358,14 +362,21 @@ class LineAgent(PlanAgent):
                                           args=(reply + [stream.message(shot)],),
                                           kwargs={"prefill": True}, daemon=True)
                 sender.start()
+                mark = time.monotonic()
                 self._settle()
+                parts["settle"] = round(time.monotonic() - mark, 2)
+                mark = time.monotonic()
                 sender.join()
+                parts["prefill_wait"] = round(time.monotonic() - mark, 2)
                 if stream.unsent():
                     counts["frames"] += 1
                     counts["second_frames"] += 1
+                    mark = time.monotonic()
                     session.append([stream.message(stream.grab())], prefill=True)
+                    parts["second_frame"] = round(time.monotonic() - mark, 2)
             self._front, self._last = frontmost()[0], None
             gap = round(time.monotonic() - ended, 2)
+            gap_parts = parts
         return {"status": status or "out of turns", "seconds": seconds, "steps": n,
                 "answer": answer, "consults": consults, "frames": stream.frames_sent,
                 "prefill_seconds": round(stream.prefill_seconds, 1), "locates": self.locates,

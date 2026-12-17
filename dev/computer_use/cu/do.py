@@ -150,7 +150,7 @@ def main(argv=None):
         key = os.environ.get("INCO_API_KEY")
         if not key:
             sys.exit("--expert needs its API key in $INCO_API_KEY")
-        expert = Expert(Client(None, "high", 8192, url="https://api.inco.ai/v1", api_key=key,
+        expert = Expert(Client(None, "low", 8192, url="https://api.inco.ai/v1", api_key=key,
                                model=args.expert, timeout=180))
     try:
         serve(args.port)

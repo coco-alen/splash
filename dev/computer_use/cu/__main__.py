@@ -42,7 +42,7 @@ def main():
                        "kimi-k3.1-pro:fast; its key comes from --expert-key-env")
         p.add_argument("--expert-url", default="https://api.inco.ai/v1")
         p.add_argument("--expert-key-env", default="INCO_API_KEY")
-        p.add_argument("--expert-reasoning", default="high")
+        p.add_argument("--expert-reasoning", default="low")
         p.add_argument("--expert-max", type=int, default=4, help="consults per task")
         p.add_argument("--elements", action="store_true", help="list the frontmost window's "
                        "elements as #N each turn, for press_element and type_element")
