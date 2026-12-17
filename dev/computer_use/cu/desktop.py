@@ -498,6 +498,11 @@ class DesktopAgent:
                                        Image.LANCZOS)),
             ]},
         ]
+        window = _front_window(shot, self.width, self.height)
+        if window is not None:  # its own text, with nothing of the windows around it
+            messages[1]["content"] += [
+                {"type": "text", "text": "The front window, in full detail (judge the "
+                 "document by this):"}, image_part(window)]
         reply = self.client.chat(messages, None, reasoning=self.check_reasoning,
                                  thinking_budget=getattr(self, "check_budget", None))
         text = reply.content.strip()
@@ -739,6 +744,27 @@ def _until_front(app: str, min_seconds: float = 0.15, timeout: float = 1.5) -> N
         if name and (name.lower() == app.lower() or app.lower().startswith(name.lower())):
             return
         time.sleep(0.05)
+
+
+def _front_window(shot: Image.Image, width: int, height: int) -> Image.Image | None:
+    """The frontmost app's frontmost window cropped from `shot` at the screen's points, or
+    None when there is none worth cropping (or it fills the screen)."""
+    _, pid = frontmost()
+    sx, sy = shot.width / width, shot.height / height
+    for info in onscreen_windows():  # front to back
+        b = info.get("kCGWindowBounds") or {}
+        if info.get("kCGWindowOwnerPID") != pid or info.get("kCGWindowLayer", 0) != 0 or \
+                b.get("Width", 0) < 120 or b.get("Height", 0) < 80:
+            continue
+        if b["Width"] * b["Height"] > 0.8 * width * height:
+            return None
+        box = (max(0, round(b["X"] * sx)), max(0, round(b["Y"] * sy)),
+               min(shot.width, round((b["X"] + b["Width"]) * sx)),
+               min(shot.height, round((b["Y"] + b["Height"]) * sy)))
+        crop = shot.crop(box)
+        return crop.resize((max(1, round(crop.width / sx)), max(1, round(crop.height / sy))),
+                           Image.BILINEAR, reducing_gap=2.0)
+    return None
 
 
 def _document_line(anywhere: bool = False) -> str:

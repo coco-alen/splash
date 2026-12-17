@@ -386,7 +386,7 @@ class LineAgent(PlanAgent):
                 answer = ending[1]
                 self._settle()
                 complete, missing, verdict = self.actor.check(instruction, history,
-                                                              stream.latest, scale=1.0)
+                                                              stream.latest, scale=0.75)
                 record({"step": f"check{turn:02d}", "seconds": verdict.get("seconds", 0),
                         "verify": verdict, "action": {"check": complete},
                         "result": "complete" if complete else f"not complete: {missing}"},
