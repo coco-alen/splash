@@ -259,6 +259,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13u | a paste into the Finder folder the files were copied from refused | 14/15 | 5.4 min (a read of Calculator let misread figures through) |
 | v13v | a read counts only of a document or a Finder folder (too strict: replaced) | 12/15 | 8.2 min (gap 0.445 s) |
 | v13w | a read counts for typing into another app; the end check gets the task's folders listed | 15/15 | 7.0 min |
+| v13x | the check's folder listing with sizes | 13/15 | 7.7 min (curly quotes missed a menu item; the read check refused 3 times) |
 
 What v13 changed, and why it was faster:
 
