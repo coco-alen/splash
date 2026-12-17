@@ -262,11 +262,14 @@ class LineAgent(PlanAgent):
                 break
             follow = []
             kind = ending[0] if ending else "continue"
-            # The same lines as a recent turn (quoted names aside): a loop, also one that
-            # cycles through several turns (calc_to_file went round four of them 6 times).
+            # A loop: exactly the lines of a recent turn (calc_to_file went round four turns
+            # six times), or the previous turn's lines with other names in them ("final.txt",
+            # then "final.txt.txt"). Different files handled alike are not a loop.
             pattern = tuple(re.sub(r'"[^"]*"', '""', line) for line in ran)
-            looped = bool(ran) and pattern in patterns[-6:]
-            patterns.append(pattern)
+            exact = tuple(ran)
+            looped = bool(ran) and (exact in [e for e, _ in patterns[-6:]] or
+                                    bool(patterns) and pattern == patterns[-1][1])
+            patterns.append((exact, pattern))
             if kind == "done":
                 answer = ending[1]
                 self._settle()
