@@ -244,6 +244,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13f | of elements with the same label, the text field is clicked (TextEdit's Replace field) | 15/15 | 5.9 min (median task 18 s, 2.19 s a turn) |
 | v13g | a loop by shape needs three turns of it (thinking turns 14, from 23-31) | 15/15 | 5.2 min (144 turns, 2.17 s a turn) |
 | v13h | a settle counts stillness from the last change | 12/15 | 7.0 min (2.19 s a turn; the Mac locked itself during the last task) |
+| v13i | a frame's window list reused while the windows are the same; paste and format checks across turns | 13/15 | 7.5 min (2.29 s a turn; gap 0.61 s) |
 
 What v13 changed, and why it was faster:
 
