@@ -75,9 +75,14 @@ LINE = re.compile(r"^\s*(open|press|click|double|right|type|key|scroll|wait|expe
                   re.I)
 
 
+# Chat-template markers a reply sometimes ends with instead of stopping (Qwen4 writes
+# "<tool_call>" after a line now and then); one left in the session gets copied every turn.
+MARKER = re.compile(r"<\|?/?(tool_call|tool_response|think|im_end|im_start|endoftext)\|?>")
+
+
 def parse(line: str):
     """(command, args) for a command line, or None for anything else."""
-    match = LINE.match(line.strip().strip("`"))
+    match = LINE.match(MARKER.split(line)[0].strip().strip("`"))
     if not match:
         return None
     command, rest = match.group(1).lower(), match.group(2).strip()
@@ -194,16 +199,20 @@ class LineAgent(PlanAgent):
             def on_text(text):
                 nonlocal ending, first_line_at
                 pending[0] += text
+                marker = MARKER.search(pending[0])
+                if marker:  # the reply is over: keep what came before the marker
+                    pending[0] = pending[0][:marker.start()] + "\n"
                 while "\n" in pending[0] and ending is None:
                     line, pending[0] = pending[0].split("\n", 1)
                     if not self._take(line):
                         continue
                     if first_line_at is None:
                         first_line_at = time.monotonic()
-                    ending = self._do(line, ran, report, start_thumb, record, history)
+                    ending = self._do(MARKER.split(line)[0], ran, report, start_thumb, record,
+                                      history)
                     if len(ran) >= self.lines_per_turn and ending is None:
                         ending = ("look", "")
-                return ending is None
+                return ending is None and not marker
 
             began = time.monotonic()
             # The ladder: no thinking while things work; thinking for the turn after a
@@ -291,7 +300,8 @@ class LineAgent(PlanAgent):
             # last action settles; a later change follows as one more frame. A screen that
             # shows nothing new goes in as a sentence, not a frame (no image to read in).
             ended = time.monotonic()
-            reply = [{"role": "assistant", "content": "\n".join(ran) or content.strip()},
+            reply = [{"role": "assistant",
+                      "content": "\n".join(ran) or MARKER.split(content)[0].strip()},
                      {"role": "user", "content": "\n".join(follow) or "Go on."}]
             shot = stream.grab()
             if self.acted is not None and stream.same_as_sent(shot):
