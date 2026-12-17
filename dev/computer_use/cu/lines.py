@@ -215,6 +215,7 @@ class LineAgent(PlanAgent):
         self._last_line = ""  # the last line run, across turns
         self._steered = False
         self._copied_from = ""  # the Finder folder of the last cmd+c
+        self._read_app = ""  # the app in front at the last read
         self._read_title = ""  # the front window's title at the last read
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
@@ -300,14 +301,15 @@ class LineAgent(PlanAgent):
                 and frontmost()[0] == "Finder" and not self._editing_text():
             raise Steer("Finder cannot cut files: select them, key cmd+c, open the target "
                           "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
-        if command == "type" and not self._read_done and args and \
+        read_elsewhere = self._read_done and self._read_app != frontmost()[0]
+        if command == "type" and not read_elsewhere and args and \
                 args[-1].strip().lower() not in self._instruction.lower() and re.search(
                 r"\b(largest|smallest|biggest|newest|oldest|most|least|total|sum|add them|"
                 r"how many|count)\b", self._instruction.lower()):
             raise Steer("this task's answer depends on what the screen shows: bring the "
                         "document or folder it comes from to the front and end a turn with "
                         "read, then type")
-        if command == "type" and not self._read_done:
+        if command == "type" and not read_elsewhere:
             # Figures copied from a 0.6 frame get misread (158.75 as 150.75, v12l): a figure
             # that is not in the task must have been read in full detail first.
             figures = [f for f in re.findall(r"\d[\d.,]*\d", args[-1] if args else "")
@@ -586,9 +588,9 @@ class LineAgent(PlanAgent):
                 parts["early_settle"] = round(time.monotonic() - ended, 2)
             full = kind == "read"  # small text to read: this frame at the screen's points
             title = front_title()
-            if full and (re.search(r"\.[A-Za-z0-9]{1,5}$", title) or front_owner() == "Finder"):
-                # a read counts when it shows a document or a folder's files, not Calculator
+            if full:  # what was read, and in which app (typing it back there proves nothing)
                 self._read_done, self._read_title = True, title
+                self._read_app = front_owner()
             elif re.search(r"\.[A-Za-z0-9]{1,5}$", title) and title != self._read_title:
                 self._read_done = False  # a file opened since the read: read it too
             if stream.same_as_sent(shot) and not full:
