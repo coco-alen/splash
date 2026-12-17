@@ -258,6 +258,9 @@ class LineAgent(PlanAgent):
             raise Steer("this Save dialog saves rich text (its format reads Rich Text "
                           "Document), so the file would not be plain text: key escape, key "
                           "cmd+shift+t (Make Plain Text), then key cmd+s again")
+        if command == "key" and " ".join(args).lower().strip() in ("escape", "esc") and \
+                frontmost()[0] == "Finder" and self._tag_editor_focused():
+            raise Steer("escape would throw away the tags just added: key enter keeps them")
         if command == "key" and frontmost()[0] == "Finder" and not self._editing_text():
             combo = " ".join(args).lower().replace(" ", "").replace("option", "alt")
             words = set(re.findall(r"[a-z]+", self._instruction.lower()))
@@ -535,6 +538,14 @@ class LineAgent(PlanAgent):
             at_least, still = self._pause(command, combo)
             self.stream.settle_after(when, at_least=at_least, still=still)
             self.acted = None
+
+    def _tag_editor_focused(self) -> bool:
+        """Whether Finder's tag editor (Get Info's Tags field) has the focus."""
+        try:
+            self.table.read(frontmost()[1])
+        except Exception:
+            return False
+        return any(e.focused and e.label == "tag editor" for e in self.table.elements)
 
     def _find_bar_up(self) -> bool:
         """Whether TextEdit's Find bar is showing (a text field labelled Find)."""
