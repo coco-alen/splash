@@ -183,8 +183,10 @@ class PlanAgent:
             element = find(self.table, target, roles)
             if element is not None or time.monotonic() >= end:
                 return element
-            if self.stream is not None and self.stream.still_for() >= 0.4:
-                return None  # a still screen will not grow the element: look for it instead
+            if self.stream is not None:
+                self.stream.grab()  # fresh: the stream's own grabs stop while it is paused
+                if self.stream.still_for() >= 0.4:
+                    return None  # a still screen will not grow the element: look for it
             time.sleep(0.3)
 
     def _point(self, step, first: bool):
