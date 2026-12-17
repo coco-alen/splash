@@ -206,7 +206,7 @@ class LineAgent(PlanAgent):
                           "format instead (in TextEdit key cmd+shift+t makes plain text, then "
                           "save)")
         if command == "key" and " ".join(args).lower().replace(" ", "") in ("cmd+x", "command+x") \
-                and frontmost()[0] == "Finder":
+                and frontmost()[0] == "Finder" and not self._editing_text():
             raise Refused("Finder cannot cut files: select them, key cmd+c, open the target "
                           "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
         if command == "press" and len(args) == 1 and args[0].lower() in KEYS:
@@ -457,6 +457,13 @@ class LineAgent(PlanAgent):
             at_least, still = self._pause(command)
             self.stream.settle_after(when, at_least=at_least, still=still)
             self.acted = None
+
+    @staticmethod
+    def _editing_text() -> bool:
+        """Whether the frontmost app's focused element is a text field (a name being edited)."""
+        from .guard import focused
+        role, _, _ = focused(frontmost()[1])
+        return role in ("AXTextField", "AXTextArea", "AXComboBox")
 
     @staticmethod
     def _take(line: str) -> bool:
