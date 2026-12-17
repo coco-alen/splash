@@ -534,6 +534,13 @@ class LineAgent(PlanAgent):
                 return ("look", "")
             self._front = front
         self._last = command
+        previous = parse(ran[-2]) if len(ran) >= 2 else None
+        if command == "click" and front == "Finder" and not (args and args[0].startswith("mods=")) \
+                and previous and previous[0] == "click" and \
+                not (previous[1] and previous[1][0].startswith("mods=")):
+            # click "a.png", click "b.png", click "c.png", key cmd+c: Qwen4 means all three;
+            # a plain click would replace the selection, so the next ones add to it
+            args = ["mods=cmd"] + args
         began = time.monotonic()
         try:
             result, step = self._run_line(command, args, start_thumb)
