@@ -185,4 +185,4 @@ def type_text(text):
             Quartz.CGEventKeyboardSetUnicodeString(event, len(ch), ch)
             Quartz.CGEventSetFlags(event, 0)
             _post(event)
-        time.sleep(0.02)
+        time.sleep(0.008)

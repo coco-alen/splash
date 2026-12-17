@@ -197,7 +197,8 @@ class LineAgent(PlanAgent):
             began = time.monotonic()
             seconds = min(float(args[0]) if args and re.fullmatch(r"\d+(\.\d+)?", args[0])
                           else 1.0, 10.0)
-            self.stream.settle_after(began, at_least=0.2, still=0.35, timeout=seconds)
+            self._settle()  # the last action's effect, then a screen still for 0.3 s: often
+            self.stream.wait_still(still=0.3, timeout=seconds)  # it already is, and this is free
             return f"waited {time.monotonic() - began:.1f} s", {"action": "wait"}
         if command in ("press", "click") and args and \
                 re.fullmatch(r"use \.\w{1,5}", " ".join(args).strip().lower()):
