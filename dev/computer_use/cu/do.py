@@ -124,7 +124,7 @@ def main(argv=None):
     p.add_argument("--expert", help="a large model asked when the agent is stuck (see README)")
     p.add_argument("--countdown", type=float, default=5)
     p.add_argument("--stepwise", action="store_true", help="decide every action with the "
-                   "model, instead of planning ahead with a streamed screen")
+                   "model, instead of a few streamed command lines at a time")
     args = p.parse_args(argv)
 
     import ApplicationServices
@@ -167,10 +167,10 @@ def main(argv=None):
         g.edge = True
         guard.DENY.discard(guard.EDGE)
         open_edge_inprivate(args.edge)
-    planning = session and not args.stepwise and expert is None
+    planning = session and not args.stepwise
     if planning:
-        from .planner import PlanAgent
-        agent = PlanAgent(client, g)
+        from .lines import LineAgent
+        agent = LineAgent(client, g, expert=expert)
     else:
         agent = DesktopAgent(client, g, elements=True, session=session, stream=True,
                              expert=expert)
@@ -181,7 +181,7 @@ def main(argv=None):
     run._write_meta()
     print(f"Model: {client.model} on port {args.model_port}"
           f" ({'computer-use session' if session else 'chat requests'}"
-          f"{', planning ahead with a streamed screen' if planning else ', step by step'})")
+          f"{', a few command lines at a time, screen streamed' if planning else ', step by step'})")
     print(f"Watch: {dashboard}/run/{run.name}")
     print(f"Starting in {args.countdown:.0f} s. Hands off the mouse and keyboard; touching "
           "either, or pushing the pointer into the top-left corner, stops the agent.",
@@ -237,7 +237,9 @@ def main(argv=None):
         print("Agent's answer and notes:\n" + "\n".join(f"  - {n}" for n in notes))
     if planning:
         model = sum(outcome["seconds"])
-        print(f"Model: {len(outcome['seconds'])} plan calls, {model:.1f} s; screen stream: "
+        print(f"Model: {len(outcome['seconds'])} turns, {model:.1f} s"
+              + (f", {outcome['consults']} consults of the expert" if outcome.get("consults")
+                 else "") + "; screen stream: "
               f"{outcome['frames']} frames read in {outcome['prefill_seconds']} s, alongside")
     # Apps autosave untitled documents to iCloud, even ones the agent left unsaved.
     made = sorted({f for d in ICLOUD_DOCS if d.is_dir() for f in d.iterdir()} - before)

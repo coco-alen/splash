@@ -13,19 +13,23 @@ from .runner import Run
 def run_suite(client, sandbox, port: int, ids: list[str], label: str = "",
               history_images: int = 3, verify: int = 2, idle: float = 120,
               ax: bool = False, grounder=None, expert=None, elements: bool = False,
-              stream: bool = False, session: bool = False, plan: bool = False) -> Run:
+              stream: bool = False, session: bool = False, plan: bool = False,
+              lines: bool = False) -> Run:
     guard = Guard()
     planner = None
     if plan:  # plan ahead with a streamed screen (cu.planner); needs a session server
         from .planner import PlanAgent
         planner = PlanAgent(client, guard)
+    if lines:  # a few streamed command lines at a time (cu.lines)
+        from .lines import LineAgent
+        planner = LineAgent(client, guard, expert=expert)
     agent = DesktopAgent(client, guard, history_images=history_images, verify=verify, ax=ax,
                          grounder=grounder, expert=expert, elements=elements, stream=stream,
                          session=session)
     run = Run(client, "desktop", "norm1000", 1.0, label)
     run.meta.update({"history_images": history_images, "verify": verify, "ax": ax,
                      "elements": elements, "stream": stream or session, "session": session,
-                     "plan": plan,
+                     "plan": plan, "lines": lines,
                      "grounder": grounder.reasoning if grounder else None,
                      "expert": {"model": expert.client.model, "url": expert.client.url,
                                 "reasoning": expert.client.reasoning,

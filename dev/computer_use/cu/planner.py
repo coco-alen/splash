@@ -165,7 +165,7 @@ class PlanAgent:
 
     # --- executing one step ------------------------------------------------------
 
-    def _element(self, target: str, timeout: float = 2.5):
+    def _element(self, target: str, timeout: float = 1.2):
         """The element labelled `target` in the frontmost window, waiting for it to appear."""
         end = time.monotonic() + timeout
         while True:

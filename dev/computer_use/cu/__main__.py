@@ -52,6 +52,8 @@ def main():
                        "computer-use session, which keeps the conversation in the server")
         p.add_argument("--plan", action="store_true", help="plan each task ahead and stream "
                        "the screen into a session (cu.planner); --session's server needed")
+        p.add_argument("--lines", action="store_true", help="a few streamed command lines at "
+                       "a time, run as they are written (cu.lines)")
     args = parser.parse_args()
 
     if args.command == "app":
@@ -97,7 +99,8 @@ def main():
                               args.verify, ax=args.ax,
                               grounder=Client(args.model_port, args.ground, 2048) if args.ground
                               else None, expert=expert, elements=args.elements,
-                              stream=args.stream, session=args.session, plan=args.plan)
+                              stream=args.stream, session=args.session, plan=args.plan,
+                              lines=args.lines)
         print(f"finished: http://127.0.0.1:{args.port}/run/{run.name}", flush=True)
         return
     env = (runner.WebEnv if args.command == "run" else runner.HeadlessEnv)(sandbox, args.port)

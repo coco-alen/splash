@@ -41,6 +41,8 @@ class Streamer:
         self._sent_at = 0.0
         self.frames_sent = 0
         self.prefill_seconds = 0.0
+        self.paused = threading.Event()  # set while a decision streams: no frame may land
+        # between its prompt and its reply
 
     def start(self):
         self.grab()
@@ -103,7 +105,7 @@ class Streamer:
             return self._send()
 
     def _send(self) -> bool:
-        if not self._unsent():
+        if self.paused.is_set() or not self._unsent():
             return False
         with self._lock:
             shot, thumb = self.latest, self._latest_thumb
@@ -118,6 +120,21 @@ class Streamer:
             self.frames_sent += 1
             self.prefill_seconds += time.monotonic() - began
         return True
+
+    def message(self, shot: Image.Image | None = None) -> dict:
+        """A frame as a session message (the newest grab by default), counted as sent."""
+        with self._lock:
+            shot = shot if shot is not None else self.latest
+            self._sent_thumb, self._sent_at = thumbnail(shot), time.monotonic()
+            self.frames_sent += 1
+        w, h = self.size
+        text = f"[screen at +{time.monotonic() - self.started:.1f} s] {self.describe()}"
+        return {"role": "user", "content": [
+            {"type": "text", "text": text}, image_part(shot.resize((w, h), Image.LANCZOS))]}
+
+    def unsent(self) -> bool:
+        """Whether the screen now differs from the last frame sent."""
+        return self._unsent()
 
     def flush(self) -> None:
         """Make sure the screen as it is now is in the session (after it settles a little)."""
