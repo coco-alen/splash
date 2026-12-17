@@ -612,6 +612,14 @@ class LineAgent(PlanAgent):
                           "not the text just typed: select that text first (for a line: key "
                           "cmd+left, key shift+cmd+right), or press it before typing")
             return ("look", "")
+        if command == "key" and front == "Finder" and previous and previous[0] == "click" and \
+                len(previous[1]) == 1 and not re.search(r"\.[A-Za-z0-9]{1,5}$", previous[1][0]) \
+                and " ".join(args).lower().replace(" ", "").replace("option", "alt") in (
+                    "cmd+v", "cmd+alt+v"):
+            report.append(f"{line.strip()} -> refused: a selected folder does not receive a "
+                          "paste, the open window's folder does: open the folder first (double "
+                          f'"{previous[1][0]}", or open "its path"), then paste')
+            return ("look", "")
         named_file = re.compile(r".+\.[A-Za-z0-9]{1,5}$")  # a file, not a menu item or button
         if command == "click" and front == "Finder" and len(args) == 1 and \
                 named_file.match(args[0]) and previous and previous[0] == "click" and \
