@@ -94,6 +94,41 @@ MARKER = re.compile(r"<\|?/?(tool_call|tool_response|think|im_end|im_start|endof
 MODCLICK = re.compile(r"^\s*(?:key\s+)?((?:cmd|shift)(?:\+(?:cmd|shift))*)\+click\b(.*)$", re.I)
 
 
+def document_figures(apps=("TextEdit", "Numbers", "Preview", "Pages"), budget: int = 4000,
+                     seconds: float = 0.4) -> list[str]:
+    """The figures (three digits or more) in the text the open documents of `apps` show,
+    read through Accessibility in document order: what a figure copied from one should be."""
+    import ApplicationServices as AX
+    from AppKit import NSWorkspace
+
+    from .axtree import _attr
+    found, seen, end = [], 0, time.monotonic() + seconds
+    for running in NSWorkspace.sharedWorkspace().runningApplications():
+        if str(running.localizedName() or "").removesuffix(" Creator Studio") not in apps:
+            continue
+        queue = list(_attr(AX.AXUIElementCreateApplication(running.processIdentifier()),
+                           "AXWindows") or [])
+        while queue and seen < budget and time.monotonic() < end:
+            element = queue.pop(0)
+            seen += 1
+            role = _attr(element, "AXRole")
+            if role in ("AXTextArea", "AXStaticText", "AXTextField", "AXCell"):
+                value = _attr(element, "AXValue")
+                if isinstance(value, str):
+                    found += [f for f in re.findall(r"\d[\d.,]*\d", value)
+                              if sum(c.isdigit() for c in f) >= 3]
+            if role != "AXTextArea":
+                queue.extend(_attr(element, "AXChildren") or [])
+    return found
+
+
+def _figure(text: str) -> float | None:
+    try:
+        return float(text.replace(",", ""))
+    except ValueError:
+        return None
+
+
 def task_folder(instruction: str) -> str:
     """The folder a task names for its result ("in the cu-sandbox folder" -> cu-sandbox,
     "in cu-sandbox/inbox" -> inbox), or ""."""
@@ -330,6 +365,22 @@ class LineAgent(PlanAgent):
                 raise Steer(f"you are typing figures from the screen ({figures[0]}): bring the "
                             "document they come from to the front and end a turn with read, "
                             "to see them in full detail")
+        if from_files and read_elsewhere and typing_into == "Calculator" and args:
+            # A figure read off a frame can still be misread (1850.00 as 1858.00, v14d): check
+            # what goes into Calculator against the open documents' own text.
+            typed = [f for f in re.findall(r"\d[\d.,]*\d", args[-1])
+                     if sum(c.isdigit() for c in f) >= 3 and f not in self._instruction]
+            if typed:
+                try:
+                    shown = document_figures()
+                except Exception:  # a check, never a reason for the turn to fail
+                    shown = []
+                values = {_figure(f) for f in shown}
+                wrong = [f for f in typed if _figure(f) not in values]
+                if shown and wrong:
+                    raise Steer(f"{wrong[0]} is not in the open document, whose figures read "
+                                f"{', '.join(dict.fromkeys(shown))}: type the figures as the "
+                                "document has them")
         if command == "type" and args and re.fullmatch(r"[^/\\\n]+\.txt", args[-1].strip()) \
                 and frontmost()[0] == "TextEdit" and self._rich_text_save():
             raise Steer("this Save dialog saves rich text (its format reads Rich Text "
