@@ -565,6 +565,12 @@ class LineAgent(PlanAgent):
             self._front = front
         self._last = command
         previous = parse(ran[-2]) if len(ran) >= 2 else None
+        if command == "key" and front == "TextEdit" and previous and previous[0] == "type" and \
+                " ".join(args).lower().replace(" ", "") in ("cmd+b", "cmd+i", "cmd+u"):
+            report.append(f"{line.strip()} -> refused: it would change only what you type next, "
+                          "not the text just typed: select that text first (for a line: key "
+                          "cmd+left, key shift+cmd+right), or press it before typing")
+            return ("broke", f"{line.strip()}: format keys after typing change the next text")
         named_file = re.compile(r".+\.[A-Za-z0-9]{1,5}$")  # a file, not a menu item or button
         if command == "click" and front == "Finder" and len(args) == 1 and \
                 named_file.match(args[0]) and previous and previous[0] == "click" and \
