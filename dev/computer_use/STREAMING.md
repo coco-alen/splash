@@ -230,6 +230,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v12e | end check back (0.75 frame); no settle between in-place keystrokes | 12/15 | 12.7 min |
 | v12f | right-click menus found; a .txt name refused in a rich-text Save dialog | 12/15 | 9.9 min |
 | v12g | bold by cmd+b; Finder's copy and move stated side by side | 14/15 | 9.5 min (median task 21 s) |
+| v12h | frames as JPEG (encode ~10 ms, not ~36); click-label parsing | 15/15 | 7.1 min (median task 19 s, 2.87 s a turn, gap 0.71 s) |
 
 Asking for more lines a turn did what it asked (turns of four or more actions went from
 18 to 49) and cost accuracy: blind runs through Finder's paste and rename dialogs failed
