@@ -205,6 +205,10 @@ class LineAgent(PlanAgent):
             raise Refused("changing a file's extension does not convert it: save it in that "
                           "format instead (in TextEdit key cmd+shift+t makes plain text, then "
                           "save)")
+        if command == "key" and " ".join(args).lower().replace(" ", "") in ("cmd+x", "command+x") \
+                and frontmost()[0] == "Finder":
+            raise Refused("Finder cannot cut files: select them, key cmd+c, open the target "
+                          "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
         if command == "press" and len(args) == 1 and args[0].lower() in KEYS:
             command = "key"  # press "Escape": a key, not a label
         step = {"open": lambda: {"action": "open_app", "text": " ".join(args)},
