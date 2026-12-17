@@ -63,10 +63,10 @@ key escape
 type "12*34="
 look "the result"
 - End your lines with look after anything that changes the screen a lot (opening an app or a dialog, loading a page), unless you know exactly what it will show. Selecting, typing and pressing keys in a field you can see do not need a look: keep writing. When you know a dialog will open, write expect with its words and go on, for example:
-type "2956.45"
+type "Hello"
 key cmd+s
 expect "Save As"
-type "total.txt"
+type "hello.txt"
 key enter
 - One line a turn is slow: each turn costs about a second of waiting.
 - Before you copy numbers or text from the screen into anything, end with read, not look: the normal screenshots are too small to read figures reliably.
