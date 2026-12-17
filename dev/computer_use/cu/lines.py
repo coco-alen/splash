@@ -131,6 +131,8 @@ def layout() -> frozenset:
     out = set()
     for w in onscreen_windows():
         b = w.get("kCGWindowBounds") or {}
+        if w.get("kCGWindowOwnerName") == "Window Server" or b.get("Height", 0) < 30:
+            continue  # the cursor (it follows the mouse), the menu bar, tooltips
         out.add((str(w.get("kCGWindowOwnerName", "")), w.get("kCGWindowLayer", 0),
                  *(round(b.get(k, 0) / 10) for k in ("X", "Y", "Width", "Height"))))
     return frozenset(out)
