@@ -14,6 +14,9 @@ def main():
     if sys.argv[1:2] == ["do"]:  # one instruction on the real desktop (cu/do.py)
         from .do import main as do
         sys.exit(do(sys.argv[2:]))
+    if sys.argv[1:2] == ["live"]:  # task after task, in one session (cu/live.py)
+        from .live import main as live
+        sys.exit(live(sys.argv[2:]))
     parser = argparse.ArgumentParser(prog="cu")
     sub = parser.add_subparsers(dest="command", required=True)
     app = sub.add_parser("app", help="serve the dashboard")

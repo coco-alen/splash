@@ -260,6 +260,11 @@ class LineAgent(PlanAgent):
         done is accepted when the model wrote it after seeing the screen its lines left."""
         super().__init__(client, guard)
         self.verify_end = verify_end
+        import threading
+        self.interrupt = threading.Event()  # set from outside (a new spoken command): the
+        # task stops before its next line
+        self.context_tokens = 0  # the session's length at the last decision
+        self.stop_on_touch = True  # someone using the Mac ends the task (not in live mode)
         self.crops = crops  # a small change goes in as its region, not the whole screen
         self._layout, self._instruction, self._read_done = frozenset(), "", False
         self._last_line = ""  # the last line run, across turns
@@ -274,16 +279,22 @@ class LineAgent(PlanAgent):
         self.expert, self.max_turns, self.lines_per_turn = expert, max_turns, lines_per_turn
 
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
+        """One task in a session of its own."""
         self._run_started = time.monotonic()
-        self._instruction, self._read_done, self._last_line = instruction, False, ""
-        self._read_apps = set()
-        self._copied_from = ""
-        self._read_title = ""
-        if self.expert is not None:
-            self.expert.calls = 0  # its consults are counted per task
+        session, stream = self.open(anywhere, browser, [{"role": "user",
+                                                         "content": f"Task: {instruction}"}])
+        try:
+            return self.task(session, stream, instruction, record)
+        finally:
+            stream.stop()
+            session.close()
+
+    def open(self, anywhere: bool = True, browser: str = BROWSER, first=()) -> tuple:
+        """A session and the screen's stream into it: (session, stream). `first` are the
+        messages after the system prompt (a task, or notes of earlier tasks in live mode)."""
         session = Session(self.client,
                           [{"role": "system", "content": system_prompt(anywhere, browser)},
-                           {"role": "user", "content": f"Task: {instruction}"}],
+                           *first],
                           [], reasoning_effort="none", max_tokens=400)
         # Frames at 0.6 of the screen's points (about 530 image tokens, 0.44 s to read in,
         # not 1,450 and 1.4 s): steps
@@ -302,15 +313,29 @@ class LineAgent(PlanAgent):
                     _document_line(anywhere)
             return cache["text"]
 
-        stream = Streamer(session, describe, scale=self.frame_scale).start()
+        stream = Streamer(session, describe, scale=self.frame_scale)
+        stream.paused.set()  # frames go in at the turns' ends; live mode lets them flow
+        return session, stream.start()  # between tasks (stream.paused.clear())
+
+    def task(self, session, stream, instruction: str, record, opening=()) -> dict:
+        """Run one task in an open session. `opening` are messages that state it (live mode:
+        the session was opened before the task was known)."""
+        if not hasattr(self, "_run_started") or opening:
+            self._run_started = time.monotonic()
+        self._instruction, self._read_done, self._last_line = instruction, False, ""
+        self._read_apps = set()
+        self._unread = set()
+        self._copied_from = ""
+        self._read_title = ""
+        self.interrupt.clear()
+        if self.expert is not None:
+            self.expert.calls = 0  # its consults are counted per task
         self.stream = stream
         saving = Recorder(record, lambda shot: self._marked(shot, []))
         try:
-            return self._turns(session, stream, saving, instruction)
+            return self._turns(session, stream, saving, instruction, list(opening))
         finally:
             saving.close()  # every step recorded, in order, before the task ends
-            stream.stop()
-            session.close()
 
     # --- one line --------------------------------------------------------------------
 
@@ -489,7 +514,7 @@ class LineAgent(PlanAgent):
 
     # --- the turns -------------------------------------------------------------------
 
-    def _turns(self, session, stream, record, instruction):
+    def _turns(self, session, stream, record, instruction, opening=()):
         import threading
 
         from .capture import thumbnail
@@ -502,10 +527,16 @@ class LineAgent(PlanAgent):
         gap, gap_parts = 0.0, {}
         crops_in_a_row = 0
         watch = time.time()
-        stream.paused.set()  # frames go in at the turns' ends, below, not on their own
+        stream.pause()  # frames go in at the turns' ends, below, not on their own
         began = time.monotonic()
-        session.append([stream.message(stream.grab())], prefill=True)
-        counts["frames"] += 1
+        shot = stream.grab()
+        if stream.frames_sent and stream.same_as_sent(shot):
+            # live mode: the idle stream already put this screen in the session
+            session.append(list(opening) or [{"role": "user", "content": "Go on."}],
+                           prefill=True)
+        else:
+            session.append([*opening, stream.message(shot)], prefill=True)
+            counts["frames"] += 1
         counts["setup_s"] = round(time.monotonic() - self._run_started, 2)
         self.acted = None
         self._front, self._last = frontmost()[0], None  # (when, command) of the last action, which may not have settled
@@ -530,6 +561,9 @@ class LineAgent(PlanAgent):
                     line, pending[0] = pending[0].split("\n", 1)
                     if not self._take(line):
                         continue
+                    if self.interrupt.is_set():  # a new command: this line does not run
+                        ending = ("stopped", "")
+                        break
                     if first_line_at is None:
                         first_line_at = time.monotonic()
                     ending = self._do(MARKER.split(line)[0], ran, report, start_thumb, record,
@@ -546,7 +580,10 @@ class LineAgent(PlanAgent):
                              "thinking_token_budget": 384} if think else {}))
             thought, think = think, False
             counts["thinking_turns"] += thought
-            if ending is None and pending[0].strip() and self._take(pending[0]):
+            self.context_tokens = (usage.get("prompt_tokens", 0) +
+                                   usage.get("completion_tokens", 0)) or self.context_tokens
+            if ending is None and pending[0].strip() and self._take(pending[0]) and \
+                    not self.interrupt.is_set():
                 ending = self._do(pending[0], ran, report, start_thumb, record, history)
             seconds.append(took)
             n += 1
@@ -563,7 +600,9 @@ class LineAgent(PlanAgent):
                 status = "aborted"
             elif control.screen_locked():
                 status = "interrupted"  # the Mac locked itself: run the task again later
-            elif control.user_input_since(watch):
+            elif self.interrupt.is_set():
+                status = "stopped"  # by a new command (live mode)
+            elif self.stop_on_touch and control.user_input_since(watch):
                 status = "interrupted"
             if status:
                 break

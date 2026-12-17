@@ -68,6 +68,12 @@ class Streamer:
         self._thread.start()
         return self
 
+    def pause(self):
+        """No more frames on their own, once one being sent now has gone in."""
+        self.paused.set()
+        with self._send_lock:
+            pass
+
     def stop(self):
         self._stop.set()
         self._thread.join(timeout=5)

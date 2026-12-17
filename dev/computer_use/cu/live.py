@@ -1,0 +1,274 @@
+"""The agent, kept running: task after task in one computer-use session.
+
+    python -m cu live
+
+It starts the Splash server if none answers, opens one session, and then takes
+commands until Ctrl+C: for now typed lines (voice comes next, LIVE.md). Between
+tasks the screen keeps streaming into the session, so a task starts from a
+screen the model has already read. A new command stops the one running, before
+its next line; "stop" only stops. The session is kept from task to task ("now
+make it bold" works) and rebuilt, with notes of what was done, when it grows
+long.
+
+Safety is as in `cu do`: the same guard and the same apps. Someone using the
+mouse or keyboard does not end a task here (you are at the Mac, talking to it);
+pushing the pointer into the top-left corner stops the task at once.
+"""
+
+import argparse
+import queue
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import control, guard
+from .do import DEFAULT_EXPERT, HARD_DENY, _has_sessions, _inco_key
+from .runner import Run
+
+MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
+REPO = Path(__file__).resolve().parents[3]
+STOP_WORDS = {"stop", "stop it", "stop that", "cancel", "wait", "hold on", "never mind"}
+IDLE_FRAME_GAP = 2.0  # seconds between frames while no task runs
+REBASE_TOKENS = 14000  # the session is rebuilt past this length, between tasks
+REBASE_IDLE_FRAMES = 10  # or after this many frames read in while idle
+
+
+def ensure_server(port: int, model: str, log=print) -> None:
+    """Start this checkout's Splash server on `port` unless one already answers there."""
+    import urllib.request
+
+    def up():
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=2).close()
+            return True
+        except OSError:
+            return False
+
+    if up():
+        return
+    log(f"Starting the Splash server on port {port} ({model}); this takes a minute...")
+    out = open(Path(subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True,
+                                   text=True).stdout.strip() or "/tmp") / "cu-live-server.log",
+               "w")
+    subprocess.Popen([str(REPO / "splash"), "serve", "--model", model, "--offline", "--port",
+                      str(port)], stdout=out, stderr=subprocess.STDOUT, cwd=REPO,
+                     start_new_session=True)
+    for _ in range(300):
+        if up():
+            return
+        time.sleep(1)
+    sys.exit(f"The Splash server did not come up; see {out.name}")
+
+
+class Live:
+    def __init__(self, agent, run: Run, anywhere: bool, say=None, log=print):
+        self.agent, self.run, self.anywhere = agent, run, anywhere
+        self.say = say or (lambda text: None)  # spoken commentary, when there is a voice
+        self.log = log
+        self.commands: queue.Queue = queue.Queue()
+        self.notes: list[str] = []  # what was asked and how it ended, for a rebuilt session
+        self.busy = threading.Event()
+        self.session = self.stream = None
+        self.done = 0
+        self._idle_from = 0  # frames sent when the session last went idle
+
+    # --- commands in ---------------------------------------------------------------
+
+    def submit(self, text: str) -> None:
+        """A command from the keyboard or the microphone. It stops the task running."""
+        text = " ".join(text.split())
+        if not text:
+            return
+        if self.busy.is_set():
+            self.agent.interrupt.set()
+        if text.lower().strip(" .!") in STOP_WORDS:
+            if not self.busy.is_set():
+                self.log("  (nothing is running)")
+            return
+        self.commands.put(text)
+
+    # --- the session ---------------------------------------------------------------
+
+    def warm(self) -> None:
+        """A fresh session that has read the screen as it is, and keeps reading it."""
+        if self.stream is not None:
+            self.stream.stop()
+            self.session.close()
+        first = "You get tasks one at a time. Until one comes, only watch the screen."
+        if self.notes:
+            first += "\nEarlier tasks, oldest first:\n" + "\n".join(self.notes[-8:])
+        self.session, self.stream = self.agent.open(self.anywhere,
+                                                    first=[{"role": "user", "content": first}])
+        self.agent.context_tokens = 0
+        self._idle()
+        self.stream.send()  # the screen now, read in before the first task is spoken
+
+    def _idle(self) -> None:
+        self.stream.min_gap = IDLE_FRAME_GAP
+        self._idle_from = self.stream.frames_sent
+        self.stream.paused.clear()
+
+    def _stale(self) -> bool:
+        return self.agent.context_tokens > REBASE_TOKENS or \
+            self.stream.frames_sent - self._idle_from > REBASE_IDLE_FRAMES
+
+    # --- one task --------------------------------------------------------------------
+
+    def task(self, text: str) -> dict:
+        self.done += 1
+        n, trace = self.done, []
+
+        def record(entry, image, zoom):
+            name = entry["step"] if isinstance(entry["step"], str) else f"{entry['step']:02d}"
+            entry["image"] = self.run.save_jpeg(image, f"task{n:02d}/step_{name}.jpg")
+            seen = entry.pop("_expert_image", None)
+            if seen is not None:
+                entry["expert"]["image"] = self.run.save_jpeg(seen,
+                                                              f"task{n:02d}/expert_{name}.jpg")
+            trace.append(entry)
+
+        started = time.time()
+        self.busy.set()
+        try:
+            outcome = self.agent.task(self.session, self.stream, text, record,
+                                      opening=[{"role": "user", "content": f"Task: {text}"}])
+        finally:
+            self.busy.clear()
+        status, answer = outcome["status"], outcome.get("answer") or ""
+        wall = time.time() - started
+        self.run.record({"kind": "task", "id": f"task{n:02d}", "level": 0, "instruction": text,
+                         "success": status == "success",
+                         "why": "the agent's own verdict (no judge)", "claimed": status,
+                         "steps": outcome["steps"], "seconds": outcome["seconds"],
+                         "consults": outcome.get("consults", []), "wall": round(wall, 1),
+                         "counts": outcome.get("counts", {}), "trace": trace})
+        self.notes.append(f'- "{text}": {status}' + (f" ({answer})" if answer else ""))
+        # The session goes on: close the task in it, so the next one starts clean.
+        closing = {"success": f'done "{answer}"', "stopped": "(stopped)"}.get(status, "(ended)")
+        told = {"success": "That task is finished.",
+                "stopped": "The user stopped that task. Leave it as it is."}.get(
+                    status, f"That task ended: {status}.")
+        self.session.append([{"role": "assistant", "content": closing},
+                             {"role": "user", "content": told + " Wait for the next task."}],
+                            prefill=True)
+        self.log(f"  => {status} in {wall:.0f} s, {outcome['steps']} turns"
+                 + (f": {answer}" if answer else ""))
+        return outcome
+
+    # --- the loop ----------------------------------------------------------------------
+
+    def loop(self, until_empty: bool = False) -> None:
+        self.warm()
+        self.log("Ready. Type a task and press return (\"stop\" stops one; Ctrl+C quits).")
+        while True:
+            try:
+                text = self.commands.get(timeout=1.0)
+            except queue.Empty:
+                if until_empty:
+                    return
+                if self._stale():  # idle and long: a fresh session, with notes
+                    self.warm()
+                continue
+            while not until_empty and not self.commands.empty():
+                text = self.commands.get()  # several typed while busy: the last one counts
+            while control.aborted():  # the pointer is still in the stop corner
+                time.sleep(0.5)
+            self.log(f"> {text}")
+            try:
+                self.task(text)
+            except Exception as error:  # a task lost is not the session lost
+                self.log(f"  => failed: {error}")
+                self.busy.clear()
+                self.warm()
+                continue
+            if self._stale():
+                self.warm()
+            else:
+                self._idle()
+
+    def close(self) -> None:
+        if self.stream is not None:
+            self.stream.stop()
+            self.session.close()
+        self.run.finish()
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="cu live", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--model-port", type=int, default=8101)
+    p.add_argument("--model", default=MODEL, help="the model to serve if no server is up")
+    p.add_argument("--port", type=int, default=8765, help="dashboard port")
+    p.add_argument("--allow", action="append", default=[], metavar="APP",
+                   help="another app the agent may use (its name as the Dock shows it)")
+    p.add_argument("--sandbox", action="store_true", help="edit files only in ~/cu-sandbox")
+    p.add_argument("--expert", default=DEFAULT_EXPERT,
+                   help="the large model asked when the agent is stuck (default %(default)s, "
+                   "used when an Inco key is found: $INCO_API_KEY or ~/.config/inco.env)")
+    p.add_argument("--no-expert", action="store_true", help="never ask the large model")
+    p.add_argument("--task", action="append", default=[], metavar="TEXT",
+                   help="run this task and quit (may be repeated): for scripts and tests")
+    args = p.parse_args(argv)
+
+    import ApplicationServices
+    if not ApplicationServices.AXIsProcessTrusted():
+        sys.exit("This needs Accessibility permission for the app running this terminal: "
+                 "System Settings > Privacy & Security > Accessibility.")
+    for app in args.allow:
+        if app in HARD_DENY:
+            sys.exit(f"{app} is never allowed")
+        guard.APPS.add(app)
+        guard.DOCK_ITEMS.add(app)
+        guard.DENY.discard(app)
+
+    ensure_server(args.model_port, args.model)
+    if not _has_sessions(args.model_port):
+        sys.exit(f"The server on port {args.model_port} has no computer-use sessions: it must "
+                 "be this branch's Splash (./splash serve ...).")
+    from .lines import LineAgent
+    from .model import Client
+    from .server import serve
+    client = Client(args.model_port, None, 8192)
+    expert, key = None, _inco_key()
+    if args.expert and not args.no_expert and key:
+        from .expert import Expert
+        expert = Expert(Client(None, "low", 8192, url="https://api.inco.ai/v1", api_key=key,
+                               model=args.expert, timeout=180))
+    try:
+        serve(args.port)
+    except OSError:  # a dashboard is already serving there; it shows this run too
+        pass
+    g = guard.Guard()
+    g.anywhere = not args.sandbox
+    agent = LineAgent(client, g, expert=expert)
+    agent.stop_on_touch = False
+    run = Run(client, "live", "norm1000", 1.0, "live")
+    run.meta.update({"planning": True, "anywhere": g.anywhere, "allowed": sorted(guard.APPS)})
+    run._write_meta()
+    print(f"Model: {client.model} on port {args.model_port}; "
+          + ("Kimi is asked when the agent is stuck." if expert else "no large model."))
+    print(f"Watch: http://127.0.0.1:{args.port}/run/{run.name}")
+    live = Live(agent, run, g.anywhere)
+
+    def typed():
+        for line in sys.stdin:
+            live.submit(line)
+
+    for text in args.task:
+        live.submit(text)
+    if not args.task:
+        threading.Thread(target=typed, daemon=True).start()
+    try:
+        live.loop(until_empty=bool(args.task))
+    except KeyboardInterrupt:
+        print("\nStopping.")
+    finally:
+        agent.interrupt.set()
+        live.close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
