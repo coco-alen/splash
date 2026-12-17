@@ -164,6 +164,7 @@ class LineAgent(PlanAgent):
         done is accepted when the model wrote it after seeing the screen its lines left."""
         super().__init__(client, guard)
         self.verify_end = verify_end
+        self._layout, self._instruction, self._read_done = frozenset(), "", False
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
         self.actor.check_budget = 256  # ~175 reasoning tokens at the median, up to ~530
