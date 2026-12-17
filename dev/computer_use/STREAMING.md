@@ -187,6 +187,12 @@ loops matched exactly over six turns.
 | v10d | 13/15 | 188 | 28 | 4 (33 s) | 14.6 min | 29 s |
 | v11c (frames skipped, wait, labels, per-task Kimi, wide loops) | 13/15 | 212 | 43 | 16 (125 s) | 15.5 min | 63 s |
 | v11d (+ modifier clicks, "Use .ext" refused, fast locate, exact loops) | 13/15 | 166 | 23 | 6 (53 s) | 10.2 min | 35 s |
+| v11e (+ a reply with no command asked again at once) | 12/15 | 150 | 19 | 8 (85 s) | 9.5 min | 25 s |
+
+v11e lost preview_rotate to a crash (the grounding call, without thinking, gave its
+coordinate as a string; fixed after the run) and finder_backup to a move instead of a
+copy, the mirror of finder_sort_pngs' copy instead of a move, which v11d had passed and
+v11e failed: copy versus move in Finder is the one mistake that recurs.
 
 Per turn, v11d spends 3.7 s against 4.6 s in v10d. Time executing lines fell from
 309 s to 126 s, mostly the locate fix. The gap between turns (settle plus the frame's
