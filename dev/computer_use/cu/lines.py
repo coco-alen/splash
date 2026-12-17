@@ -78,6 +78,8 @@ QUIET_KEYS = {"cmd+a", "cmd+c", "cmd+b", "cmd+i", "cmd+u", "cmd+z", "cmd+shift+z
               "cmd+right", "cmd+shift+left", "cmd+shift+right",
               "alt+left", "alt+right", "alt+shift+left", "alt+shift+right", "backspace",
               "delete", "alt+backspace", "home", "end"}  # not space: Quick Look in Finder
+SHEET_KEYS = {"cmd+shift+g", "cmd+s", "cmd+shift+s", "cmd+o", "cmd+n", "cmd+f", "cmd+p",
+              "cmd+alt+f", "cmd+shift+n"}
 KEYS = {"escape", "esc", "enter", "return", "tab", "space", "delete", "backspace", "up",
         "down", "left", "right", "home", "end", "pageup", "pagedown"}
 LINE = re.compile(r"^\s*(open|press|click|double|right|type|key|scroll|wait|expect|look|read|help|done|fail)\b(.*)$",
@@ -244,8 +246,11 @@ class LineAgent(PlanAgent):
         return self.execute(step, first=coordinate is not None), step
 
     @staticmethod
-    def _pause(command: str) -> tuple[float, float]:
-        """How long an app takes to respond to a command: (at least, then still)."""
+    def _pause(command: str, combo: str = "") -> tuple[float, float]:
+        """How long an app takes to respond to a command: (at least, then still). A key that
+        opens a sheet or dialog needs its focus to move there before anything is typed."""
+        if command == "key" and combo in SHEET_KEYS:
+            return 0.35, 0.25
         return {"open": (0.4, 0.3), "type": (0.05, 0.1), "wait": (0.0, 0.1),
                 "scroll": (0.1, 0.15)}.get(command, (0.15, 0.2))
 
@@ -410,8 +415,8 @@ class LineAgent(PlanAgent):
             # shows nothing new goes in as a sentence, not a frame (no image to read in).
             ended = time.monotonic()
             if self.acted is not None:  # the last action's quickest response, before grabbing
-                when, command, _ = self.acted
-                time.sleep(max(0.0, when + self._pause(command)[0] - time.monotonic()))
+                when, command, combo = self.acted
+                time.sleep(max(0.0, when + self._pause(command, combo)[0] - time.monotonic()))
             reply = [{"role": "assistant",
                       "content": "\n".join(ran) or MARKER.split(content)[0].strip()},
                      {"role": "user", "content": "\n".join(follow) or "Go on."}]
@@ -464,7 +469,7 @@ class LineAgent(PlanAgent):
                 time.sleep(max(0.0, when + 0.03 - time.monotonic()))
                 self.acted = None
                 return
-            at_least, still = self._pause(command)
+            at_least, still = self._pause(command, combo)
             self.stream.settle_after(when, at_least=at_least, still=still)
             self.acted = None
 
