@@ -247,6 +247,16 @@ class LineAgent(PlanAgent):
             raise Refused("this Save dialog saves rich text (its format reads Rich Text "
                           "Document), so the file would not be plain text: key escape, key "
                           "cmd+shift+t (Make Plain Text), then key cmd+s again")
+        if command == "key" and frontmost()[0] == "Finder" and not self._editing_text():
+            combo = " ".join(args).lower().replace(" ", "").replace("option", "alt")
+            words = set(re.findall(r"[a-z]+", self._instruction.lower()))
+            if combo == "cmd+v" and "move" in words and "copy" not in words:
+                raise Refused("the task says move: cmd+v would copy the files and leave the "
+                              "originals; key cmd+alt+v moves them")
+            if combo == "cmd+alt+v" and ("copy" in words or "backup" in words) \
+                    and "move" not in words:
+                raise Refused("the task says copy: cmd+alt+v would move the original away; "
+                              "key cmd+v copies")
         if command == "press" and len(args) == 1 and args[0].lower() in KEYS:
             command = "key"  # press "Escape": a key, not a label
         step = {"open": lambda: {"action": "open_app", "text": " ".join(args)},
