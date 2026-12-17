@@ -225,8 +225,9 @@ class PlanAgent:
             (x, y), _ = self._point(step, first)
             where = self.guard.point(x, y)
             control.click(x, y, "right" if kind == "right_click" else "left",
-                          2 if kind == "double_click" else 1, [])
-            return f"{kind} on {_describe(where)}"
+                          2 if kind == "double_click" else 1, step.get("mods") or [])
+            held = "+".join(step.get("mods") or [])
+            return f"{held + '+' if held else ''}{kind} on {_describe(where)}"
         if kind == "type":
             text = str(step.get("text", ""))
             if step.get("target"):
