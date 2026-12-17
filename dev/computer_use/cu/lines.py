@@ -204,6 +204,7 @@ class LineAgent(PlanAgent):
         self.crops = crops  # a small change goes in as its region, not the whole screen
         self._layout, self._instruction, self._read_done = frozenset(), "", False
         self._last_line = ""  # the last line run, across turns
+        self._steered = False
         self._read_title = ""  # the front window's title at the last read
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
@@ -400,11 +401,13 @@ class LineAgent(PlanAgent):
         self.acted = None
         self._front, self._last = frontmost()[0], None  # (when, command) of the last action, which may not have settled
         nudges = 0  # replies with no command line, asked again without using a turn
-        for turn in range(1, self.max_turns + 5):
+        steer_free = 0  # turns ended by a steering refusal, not counted either (up to 5)
+        for turn in range(1, self.max_turns + 10):  # + the turns not counted (nudges, steers)
             if turn - nudges > self.max_turns:
                 break
             start_thumb = thumbnail(stream.latest)
             self._layout = layout()
+            self._steered = False
             pending, ran, report, ending = [""], [], [], None
             first_line_at = None
 
@@ -455,6 +458,9 @@ class LineAgent(PlanAgent):
                 status = "interrupted"
             if status:
                 break
+            if self._steered and steer_free < 5:
+                nudges += 1  # a refusal that taught the way costs no turn of the task's
+                steer_free += 1
             if not ran and ending is None and not thought and nudges < 4:
                 # Words instead of commands (Qwen4 at times narrates every other turn): ask
                 # again at once; nothing ran, so the screen it saw is still the screen.
@@ -747,5 +753,6 @@ class LineAgent(PlanAgent):
                 "timing": {"line": time.monotonic() - began}},
                self.stream.latest, None)
         if steered:
+            self._steered = True
             return ("look", "")  # it ends the turn but is no failure: no thinking turn
         return ("broke", f"{line.strip()}: {result}") if result.startswith("refused") else None
