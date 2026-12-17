@@ -94,6 +94,16 @@ MARKER = re.compile(r"<\|?/?(tool_call|tool_response|think|im_end|im_start|endof
 MODCLICK = re.compile(r"^\s*(?:key\s+)?((?:cmd|shift)(?:\+(?:cmd|shift))*)\+click\b(.*)$", re.I)
 
 
+def front_title() -> str:
+    """The title of the frontmost app's front window ("budget.csv", "Calculator")."""
+    from .guard import onscreen_windows
+    _, pid = frontmost()
+    for w in onscreen_windows():
+        if w.get("kCGWindowOwnerPID") == pid and w.get("kCGWindowLayer", 0) == 0:
+            return str(w.get("kCGWindowName") or "")
+    return ""
+
+
 def layout() -> frozenset:
     """The on-screen windows (sheets and menus are windows too), by owner, layer and frame
     to 10 points: what an X Y on a screenshot depends on."""
@@ -172,6 +182,7 @@ class LineAgent(PlanAgent):
         self.crops = crops  # a small change goes in as its region, not the whole screen
         self._layout, self._instruction, self._read_done = frozenset(), "", False
         self._last_line = ""  # the last line run, across turns
+        self._read_title = ""  # the front window's title at the last read
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
         self.actor.check_budget = 256  # ~175 reasoning tokens at the median, up to ~530
@@ -180,6 +191,7 @@ class LineAgent(PlanAgent):
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
         self._run_started = time.monotonic()
         self._instruction, self._read_done, self._last_line = instruction, False, ""
+        self._read_title = ""
         if self.expert is not None:
             self.expert.calls = 0  # its consults are counted per task
         session = Session(self.client,
@@ -500,7 +512,11 @@ class LineAgent(PlanAgent):
                 shot = stream.grab()
                 parts["early_settle"] = round(time.monotonic() - ended, 2)
             full = kind == "read"  # small text to read: this frame at the screen's points
-            self._read_done = self._read_done or full
+            title = front_title()
+            if full:
+                self._read_done, self._read_title = True, title
+            elif re.search(r"\.[A-Za-z0-9]{1,5}$", title) and title != self._read_title:
+                self._read_done = False  # a file opened since the read: read it too
             if stream.same_as_sent(shot) and not full:
                 counts["unchanged"] += 1
                 reply[1]["content"] += ("\nThe screen has not changed since your last "
