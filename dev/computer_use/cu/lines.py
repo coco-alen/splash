@@ -189,8 +189,21 @@ class LineAgent(PlanAgent):
         # Frames at 0.6 of the screen's points (about 530 image tokens, 0.44 s to read in,
         # not 1,450 and 1.4 s): steps
         # name elements by label, and X Y stays on the 0-1000 grid.
-        stream = Streamer(session, lambda: windows_text(self.guard) +
-                          _document_line(anywhere), scale=self.frame_scale).start()
+        cache = {}
+
+        def describe():
+            """The windows and the document's saved path, again only when a window opened,
+            moved, closed or was retitled (saving retitles it): ~55 ms, against ~1 ms."""
+            from .guard import onscreen_windows
+            key = tuple((str(w.get("kCGWindowOwnerName", "")), str(w.get("kCGWindowName", "")),
+                         *(round(v) for v in (w.get("kCGWindowBounds") or {}).values()))
+                        for w in onscreen_windows())  # front to back: an app switch counts
+            if cache.get("key") != key:
+                cache["key"], cache["text"] = key, windows_text(self.guard) + \
+                    _document_line(anywhere)
+            return cache["text"]
+
+        stream = Streamer(session, describe, scale=self.frame_scale).start()
         self.stream = stream
         saving = Recorder(record, lambda shot: self._marked(shot, []))
         try:
