@@ -95,14 +95,16 @@ class Streamer:
         seconds later, and unchanged for `still` seconds of fresh grabs since then."""
         time.sleep(max(0.0, acted + at_least - time.monotonic()))
         end = time.monotonic() + timeout
-        quiet_since, last = time.monotonic(), thumbnail(self.grab())
-        while time.monotonic() < end and time.monotonic() - quiet_since < still:
+        while True:
+            self.grab()  # a fresh grab stamps any change it sees (changed_at)
+            with self._lock:
+                changed = self.changed_at
+            # Still since the last change after the action's response time: the stream's
+            # own grabs count, so time spent since (building the frame) is not waited again.
+            if time.monotonic() - max(changed, acted + at_least) >= still or \
+                    time.monotonic() >= end:
+                return self.latest
             time.sleep(0.04)  # a grab itself takes ~50 ms
-            thumb = thumbnail(self.grab())
-            if difference(last, thumb) >= self.threshold:
-                quiet_since = time.monotonic()
-            last = thumb
-        return self.latest
 
     def wait_still(self, still: float = 0.3, timeout: float = 6.0) -> Image.Image:
         """The screen once it has not changed for `still` seconds (or at the timeout)."""
