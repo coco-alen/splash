@@ -23,7 +23,7 @@ import time
 from . import control
 from .control import Refused
 from .desktop import _document_line, windows_text
-from .guard import APPS, BROWSER, SANDBOX
+from .guard import APPS, BROWSER, SANDBOX, frontmost
 from .planner import PlanAgent
 from .session import Session
 from .stream import Streamer
@@ -36,7 +36,7 @@ type "text"                 type into the focused field ("\\n" for a new line)
 type "label" "text"         type into the field with that label
 key cmd+s                   press a key or combination (enter, escape, tab, cmd+l, cmd+shift+g)
 scroll down 5 | scroll up 5 scroll the frontmost window by notches
-wait 1                      wait seconds
+wait 2                      wait until the screen holds still (at most 2 seconds)
 expect "words"              these words must be on screen now (else you are called again)
 look "what"                 stop here: you get the newest screen to read it
 help "question"             ask a stronger model for advice (when you are stuck)
@@ -126,6 +126,13 @@ class LineAgent(PlanAgent):
             if moved:
                 raise Refused("X Y referred to an earlier screen; name the element by its label")
             coordinate = [float(args[0]), float(args[1])]
+        if command == "wait":
+            # Until the screen holds still (SGLive's wait), at most the seconds asked for.
+            began = time.monotonic()
+            seconds = min(float(args[0]) if args and re.fullmatch(r"\d+(\.\d+)?", args[0])
+                          else 1.0, 10.0)
+            self.stream.settle_after(began, at_least=0.2, still=0.35, timeout=seconds)
+            return f"waited {time.monotonic() - began:.1f} s", {"action": "wait"}
         if command == "press" and len(args) == 1 and args[0].lower() in KEYS:
             command = "key"  # press "Escape": a key, not a label
         step = {"open": lambda: {"action": "open_app", "text": " ".join(args)},
@@ -168,11 +175,17 @@ class LineAgent(PlanAgent):
         seconds, history, answer = [], [], ""
         n, broken, rejections, consults, status = 0, 0, 0, [], None
         think, thought, patterns = False, False, []
+        counts = {"frames": 0, "second_frames": 0, "unchanged": 0, "thinking_turns": 0,
+                  "app_changed": 0}
+        self.counts = counts
+        gap = 0.0
         watch = time.time()
         stream.paused.set()  # frames go in at the turns' ends, below, not on their own
         began = time.monotonic()
         session.append([stream.message(stream.grab())], prefill=True)
-        self.acted = None  # (when, command) of the last action, which may not have settled
+        counts["frames"] += 1
+        self.acted = None
+        self._front, self._last = frontmost()[0], None  # (when, command) of the last action, which may not have settled
         for turn in range(1, self.max_turns + 1):
             start_thumb = thumbnail(stream.latest)
             pending, ran, report, ending = [""], [], [], None
@@ -198,13 +211,14 @@ class LineAgent(PlanAgent):
             content, usage, took, finished = session.stream(
                 on_text, **({"reasoning_effort": "low", "max_tokens": 1500} if think else {}))
             thought, think = think, False
+            counts["thinking_turns"] += thought
             if ending is None and pending[0].strip() and self._take(pending[0]):
                 ending = self._do(pending[0], ran, report, start_thumb, record, history)
             seconds.append(took)
             n += 1
             record({"step": f"turn{turn:02d}", "seconds": took, "action": {"lines": ran},
                     "content": content, "usage": usage, "result": str(ending),
-                    "timing": {"turn": time.monotonic() - began,
+                    "timing": {"turn": time.monotonic() - began, "gap_before": gap,
                                "first_line": (first_line_at or time.monotonic()) - began}},
                    self._marked(stream.latest, []), None)
             print(f"  turn {turn} ({took:.1f}s, first line at "
@@ -250,7 +264,7 @@ class LineAgent(PlanAgent):
             if looped:
                 follow.append("You wrote the same lines as before and they did not get the task "
                               "done. Stop and think about why, then do it another way.")
-            failed = kind in ("broke", "done") or looped
+            failed = (kind == "broke" and broken >= 2) or kind == "done" or looped
             think = failed and not thought  # one thinking turn first
             if report:
                 follow.insert(0, "What ran:\n" + "\n".join(report))
@@ -274,21 +288,39 @@ class LineAgent(PlanAgent):
             elif asked:
                 follow.append("No stronger model is available; decide yourself.")
             # The turn's reply, what ran and the screen go in at once, read in while the
-            # last action settles; a later change follows as one more frame.
-            ending_messages = [
-                {"role": "assistant", "content": "\n".join(ran) or content.strip()},
-                {"role": "user", "content": "\n".join(follow) or "Go on."},
-                stream.message(stream.grab())]
-            sender = threading.Thread(target=session.append, args=(ending_messages,),
-                                      kwargs={"prefill": True}, daemon=True)
-            sender.start()
-            self._settle()
-            sender.join()
-            if stream.unsent():
-                session.append([stream.message(stream.grab())], prefill=True)
+            # last action settles; a later change follows as one more frame. A screen that
+            # shows nothing new goes in as a sentence, not a frame (no image to read in).
+            ended = time.monotonic()
+            reply = [{"role": "assistant", "content": "\n".join(ran) or content.strip()},
+                     {"role": "user", "content": "\n".join(follow) or "Go on."}]
+            shot = stream.grab()
+            if self.acted is not None and stream.same_as_sent(shot):
+                self._settle()  # its effect may not show yet: wait before choosing
+                shot = stream.grab()
+            if stream.same_as_sent(shot):
+                counts["unchanged"] += 1
+                reply[1]["content"] += ("\nThe screen has not changed since your last "
+                                        "screenshot" + (": those lines had no visible effect."
+                                                        if ran and kind != "look" else "."))
+                session.append(reply, prefill=True)
+            else:
+                counts["frames"] += 1
+                sender = threading.Thread(target=session.append,
+                                          args=(reply + [stream.message(shot)],),
+                                          kwargs={"prefill": True}, daemon=True)
+                sender.start()
+                self._settle()
+                sender.join()
+                if stream.unsent():
+                    counts["frames"] += 1
+                    counts["second_frames"] += 1
+                    session.append([stream.message(stream.grab())], prefill=True)
+            self._front, self._last = frontmost()[0], None
+            gap = round(time.monotonic() - ended, 2)
         return {"status": status or "out of turns", "seconds": seconds, "steps": n,
                 "answer": answer, "consults": consults, "frames": stream.frames_sent,
-                "prefill_seconds": round(stream.prefill_seconds, 1), "locates": self.locates}
+                "prefill_seconds": round(stream.prefill_seconds, 1), "locates": self.locates,
+                "counts": {**counts, "locates": self.locates}}
 
     def _settle(self):
         """Wait for the last action to take effect, if it has not yet."""
@@ -315,6 +347,14 @@ class LineAgent(PlanAgent):
             report.append(f"{line.strip()} -> {'seen' if ok else 'NOT on screen'}")
             return None if ok else ("broke", f"{line.strip()}: not on screen")
         self._settle()  # the previous line's effect first
+        front = frontmost()[0]
+        if front != self._front:
+            if self._last != "open":  # SGLive: lines planned for one window stop when it changes
+                self.counts["app_changed"] += 1
+                report.append(f"{line.strip()} -> skipped: {front} came to the front; look again")
+                return ("look", "")
+            self._front = front
+        self._last = command
         began = time.monotonic()
         try:
             result, step = self._run_line(command, args, start_thumb)

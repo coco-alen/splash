@@ -106,6 +106,7 @@ def run_suite(client, sandbox, port: int, ids: list[str], label: str = "",
                         "claimed": outcome["status"], "steps": outcome["steps"],
                         "rejections": outcome.get("rejections", 0), "seconds": outcome["seconds"],
                         "consults": outcome.get("consults", []),
+                        "counts": outcome.get("counts", {}),
                         "unjudged": unjudged,
                         "wall": round(time.time() - started, 1), "trace": trace})
             print(f"  => {task.id}: {'DONE' if success else 'FAILED'} ({why}) "

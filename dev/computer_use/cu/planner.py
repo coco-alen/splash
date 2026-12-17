@@ -188,11 +188,25 @@ class PlanAgent:
                 return element.center, element
             located = self._locate(step["target"])
             if located is None:
-                raise Refused(f"no element labelled {step['target']!r} in the frontmost window")
+                raise Refused(f"no element labelled {step['target']!r} in the frontmost "
+                              f"window{self._labels_hint(step['target'])}")
             return located, None
         if first and step.get("coordinate"):
             return self.actor._point(step["coordinate"]), None
         raise Refused("a click needs the target's label (coordinates only on the first step)")
+
+    def _labels_hint(self, target: str) -> str:
+        """The labels the window does have, closest first (SGLive: a failed action comes back
+        with the real options, and the model corrects itself without thinking)."""
+        import difflib
+        labels = list(dict.fromkeys(e.label.strip() for e in self.table.elements
+                                    if e.label and e.label.strip()))
+        if not labels:
+            return ""
+        close = difflib.get_close_matches(target, labels, n=6, cutoff=0.3)
+        shown = close or labels[:12]
+        return ("; similar labels: " if close else "; its labels include: ") + \
+            ", ".join(f'"{label[:40]}"' for label in shown)
 
     def execute(self, step: dict, first: bool) -> str:
         kind = step.get("action")

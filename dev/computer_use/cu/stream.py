@@ -13,11 +13,26 @@ a page half loaded); that is the price of never waiting for one.
 import threading
 import time
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from .capture import difference, thumbnail
 from .desktop import capture_screen, screen_points
 from .model import image_part
+
+DETAIL = (384, 240)
+
+
+def detail(image: Image.Image) -> Image.Image:
+    return image.convert("L").resize(DETAIL, Image.BILINEAR)
+
+
+def same_screen(a: Image.Image, b: Image.Image, level: int = 24, allowed: int = 3) -> bool:
+    """At most `allowed` pixels of two `detail` images differ by more than `level` grey
+    levels, the menu bar aside (its clock ticks)."""
+    w, h = a.size
+    top = round(h * 0.03)
+    diff = ImageChops.difference(a.crop((0, top, w, h)), b.crop((0, top, w, h)))
+    return sum(diff.point(lambda v: 255 if v > level else 0).histogram()[255:]) <= allowed
 
 
 class Streamer:
@@ -40,6 +55,7 @@ class Streamer:
         self.changed_at = self.started  # when the screen last changed
         self._latest_thumb = None
         self._sent_thumb = None
+        self._sent_detail = None  # a finer copy of the last frame sent, for same_as_sent
         self._sent_at = 0.0
         self.frames_sent = 0
         self.prefill_seconds = 0.0
@@ -119,6 +135,7 @@ class Streamer:
             prefill=True)
         with self._lock:
             self._sent_thumb, self._sent_at = thumb, time.monotonic()
+            self._sent_detail = detail(shot)
             self.frames_sent += 1
             self.prefill_seconds += time.monotonic() - began
         return True
@@ -128,11 +145,19 @@ class Streamer:
         with self._lock:
             shot = shot if shot is not None else self.latest
             self._sent_thumb, self._sent_at = thumbnail(shot), time.monotonic()
+            self._sent_detail = detail(shot)
             self.frames_sent += 1
         w, h = self.size
         text = f"[screen at +{time.monotonic() - self.started:.1f} s] {self.describe()}"
         return {"role": "user", "content": [
             {"type": "text", "text": text}, image_part(shot.resize((w, h), Image.LANCZOS))]}
+
+    def same_as_sent(self, shot: Image.Image) -> bool:
+        """Whether `shot` shows what the last frame sent showed. Stricter than the stillness
+        test: a few typed characters count as a change."""
+        with self._lock:
+            sent = self._sent_detail
+        return sent is not None and same_screen(sent, detail(shot))
 
     def unsent(self) -> bool:
         """Whether the screen now differs from the last frame sent."""

@@ -472,7 +472,7 @@ class DesktopAgent:
             app = apps[name]
             for bundle in (app, f"{app} Creator Studio"):  # the iWork apps' bundle names
                 if subprocess.run(["open", "-a", bundle], capture_output=True).returncode == 0:
-                    time.sleep(1)
+                    _until_front(app)
                     return f"opened {app}"
             raise Refused(f"{app} could not be opened")
         path = Path(target).expanduser()
@@ -480,7 +480,7 @@ class DesktopAgent:
             path = SANDBOX / target
         if path.is_dir() and (getattr(self.guard, "anywhere", False) or in_sandbox(str(path))):
             subprocess.run(["open", str(path)], capture_output=True)
-            time.sleep(1)
+            _until_front("Finder", min_seconds=0.3)
             return f"opened the folder {path.name} in Finder"
         raise Refused("open_app opens these apps: " + ", ".join(sorted(a for a in APPS
                       if a != BROWSER)) + "; or a folder inside cu-sandbox")
@@ -725,6 +725,17 @@ class DesktopAgent:
         record({"step": "final", "seconds": 0, "result": "final screen"}, self._scaled(final), None)
         return {"status": status or "out of steps", "seconds": seconds, "steps": len(seconds),
                 "rejections": rejections, "consults": consults}
+
+
+def _until_front(app: str, min_seconds: float = 0.15, timeout: float = 1.5) -> None:
+    """Wait until `app` is the frontmost app (it was opened or switched to), briefly."""
+    began = time.monotonic()
+    time.sleep(min_seconds)
+    while time.monotonic() - began < timeout:
+        name, _ = frontmost()
+        if name and (name.lower() == app.lower() or app.lower().startswith(name.lower())):
+            return
+        time.sleep(0.05)
 
 
 def _document_line(anywhere: bool = False) -> str:
