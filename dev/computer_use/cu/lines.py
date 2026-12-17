@@ -90,6 +90,8 @@ def parse(line: str):
     """(command, args) for a command line, or None for anything else. A click with cmd or
     shift held is ("click", ["mods=cmd", ...])."""
     line = MARKER.split(line)[0].strip().strip("`")
+    # right-click, double_click, double click: the commands right and double
+    line = re.sub(r"^(right|double)[-_ ]click\b", r"\1", line, flags=re.I)
     held = MODCLICK.match(line)
     if held:
         parsed = parse("click " + held.group(2))
@@ -173,7 +175,9 @@ class LineAgent(PlanAgent):
     def _run_line(self, command, args, turn_start_thumb):
         """Carry out one line. Returns the result text; raises Refused when it cannot."""
         from .capture import difference, thumbnail
-        moved = difference(turn_start_thumb, thumbnail(self.stream.latest)) >= 0.8
+        # X Y belongs to the screenshot the model saw: void it when the layout changed (a
+        # window or dialog opened), not when a row was only highlighted (~1 grey level).
+        moved = difference(turn_start_thumb, thumbnail(self.stream.latest)) >= 3.0
         coordinate, mods = None, []
         if args and args[0].startswith("mods="):
             mods, args = args[0][5:].split("+"), args[1:]
