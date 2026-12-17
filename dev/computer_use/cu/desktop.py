@@ -755,8 +755,11 @@ def _folder_listing(instruction: str) -> str:
     for name in dict.fromkeys(re.findall(r"cu-sandbox(?:/[\w.-]+)*", instruction)):
         path = SANDBOX.parent / name
         if path.is_dir() and in_sandbox(str(path)):
-            files = sorted(p.name for p in path.iterdir() if not p.name.startswith("."))[:40]
-            lines.append(f"{name}/ holds: {', '.join(files) or '(nothing)'}")
+            files = sorted((p for p in path.iterdir() if not p.name.startswith(".")),
+                           key=lambda p: p.name)[:40]
+            shown = [f"{p.name}/" if p.is_dir() else f"{p.name} ({p.stat().st_size:,} bytes)"
+                     for p in files]
+            lines.append(f"{name}/ holds: {', '.join(shown) or '(nothing)'}")
     return ("\nFolders now:\n" + "\n".join(lines) + "\n") if lines else ""
 
 
