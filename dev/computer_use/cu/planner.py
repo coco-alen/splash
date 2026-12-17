@@ -85,7 +85,13 @@ Plan the whole task at once: call the plan tool with every step, in order. An ex
 
 
 def _norm(text) -> str:
-    return re.sub(r"\s+", " ", str(text or "")).strip().lower().rstrip(":…").strip()
+    """Lower case, one space, no quote marks (Finder labels its menu items Compress “inbox”,
+    the model writes Compress "inbox" or Compress inbox)."""
+    text = re.sub(r"[\"'“”‘’«»]", "", str(text or ""))
+    return re.sub(r"\s+", " ", text).strip().lower().rstrip(":…").strip()
+
+
+FILE_ROLES = {"AXTextField", "AXCell", "AXRow", "AXImage", "AXStaticText"}
 
 
 def find(table: Table, target: str, roles=None):
@@ -193,7 +199,10 @@ class PlanAgent:
         """Where a click step goes, in screen points: the element with the target's label,
         else where the model sees the target on the newest frame (one small call)."""
         if step.get("target"):
-            element = self._element(step["target"])
+            element = None
+            if step.get("action") == "right_click":  # a file or folder in the list, not a tab
+                element = self._element(step["target"], timeout=0.3, roles=FILE_ROLES)
+            element = element or self._element(step["target"])
             if element is not None:
                 return element.center, element
             located = self._locate(step["target"])
