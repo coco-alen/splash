@@ -147,6 +147,7 @@ class LineAgent(PlanAgent):
         self.expert, self.max_turns, self.lines_per_turn = expert, max_turns, lines_per_turn
 
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
+        self._run_started = time.monotonic()
         if self.expert is not None:
             self.expert.calls = 0  # its consults are counted per task
         session = Session(self.client,
@@ -246,6 +247,7 @@ class LineAgent(PlanAgent):
         began = time.monotonic()
         session.append([stream.message(stream.grab())], prefill=True)
         counts["frames"] += 1
+        counts["setup_s"] = round(time.monotonic() - self._run_started, 2)
         self.acted = None
         self._front, self._last = frontmost()[0], None  # (when, command) of the last action, which may not have settled
         nudges = 0  # replies with no command line, asked again without using a turn
