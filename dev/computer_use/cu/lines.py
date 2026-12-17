@@ -104,6 +104,8 @@ class LineAgent(PlanAgent):
         self.expert, self.max_turns, self.lines_per_turn = expert, max_turns, lines_per_turn
 
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
+        if self.expert is not None:
+            self.expert.calls = 0  # its consults are counted per task
         session = Session(self.client,
                           [{"role": "system", "content": system_prompt(anywhere, browser)},
                            {"role": "user", "content": f"Task: {instruction}"}],
@@ -241,9 +243,10 @@ class LineAgent(PlanAgent):
                 break
             follow = []
             kind = ending[0] if ending else "continue"
-            # The same lines as a turn that did not work (quoted names aside): a loop.
+            # The same lines as a recent turn (quoted names aside): a loop, also one that
+            # cycles through several turns (calc_to_file went round four of them 6 times).
             pattern = tuple(re.sub(r'"[^"]*"', '""', line) for line in ran)
-            looped = bool(ran) and pattern in patterns[-3:]
+            looped = bool(ran) and pattern in patterns[-6:]
             patterns.append(pattern)
             if kind == "done":
                 answer = ending[1]
