@@ -32,6 +32,7 @@ import threading
 import time
 import weakref
 from dataclasses import dataclass, field
+from functools import partial
 
 from .. import json_codec
 from ..errors import APIError
@@ -266,10 +267,9 @@ def _prefilled(session, released):
 def post_decide(exchange, body, deadline):
     session = exchange.app.computer_sessions.get(body.get("session"))
     append = body.get("append", True)
-    if not isinstance(append, bool):
-        raise APIError(400, "append must be a boolean")
-    if body.get("stream"):
-        raise APIError(400, "a computer-use decision does not stream yet")
+    streamed = body.get("stream", False)
+    if not isinstance(append, bool) or not isinstance(streamed, bool):
+        raise APIError(400, "append and stream must be booleans")
     with session.lock:
         session.lock.wait_for(
             lambda: session.prefills == 0,
@@ -281,13 +281,16 @@ def post_decide(exchange, body, deadline):
     with session.lock:
         session.decision = job
 
-    def answer(job):
+    def collect(**callbacks):
         try:
-            collected = exchange.collect(job)
+            return exchange.collect(job, **callbacks)
         finally:
             with session.lock:
                 if session.decision is job:
                     session.decision = None
+
+    def remember(collected):
+        """The reply's message, appended to the session when asked."""
         message = {"role": "assistant", "content": collected.content or None}
         if collected.tool_calls:
             message["tool_calls"] = collected.tool_calls
@@ -301,6 +304,11 @@ def post_decide(exchange, body, deadline):
             exchange.app.computer_sessions.grew(
                 session, json_codec.encoded_size(message)
             )
+        return message
+
+    def answer(job):
+        collected = collect()
+        message = remember(collected)
         if collected.reasoning:
             message["reasoning_content"] = collected.reasoning
         response = openai.completion_response(
@@ -313,4 +321,53 @@ def post_decide(exchange, body, deadline):
         response["session"] = session.info()
         exchange.send_json(200, response)
 
-    return job, answer
+    def answer_streamed(job):
+        """Chat completion chunks as the decision is written, so the agent can act on
+        its first command while the model writes the next; the last chunk carries the
+        usage and the session."""
+        chunk = partial(
+            openai.stream_chunk,
+            exchange.app.response_model,
+            job.public_id,
+            job.created_at,
+        )
+        started = False
+
+        def start():
+            nonlocal started
+            started = True
+            exchange.start_event_stream()
+            exchange.sse(chunk({"role": "assistant", "content": ""}))
+
+        def keepalive():
+            if started:
+                exchange.sse(chunk({}))
+            else:
+                exchange.sse_keepalive()
+
+        def run():
+            collected = collect(
+                on_start=start,
+                streaming=True,
+                on_text=lambda field, text: exchange.sse(chunk({field: text})),
+                on_tool_delta=lambda delta: exchange.sse(
+                    chunk({"tool_calls": [delta]})
+                ),
+                on_idle=keepalive,
+            )
+            remember(collected)
+            exchange.sse(
+                chunk({}, openai.finish_reason(collected.result, collected.called))
+            )
+            final = chunk({}, usage=usage_dict(collected.result, job))
+            final["session"] = session.info()
+            exchange.sse(final)
+            exchange.sse("[DONE]")
+
+        def send_error(error):
+            exchange.sse(exchange.errors.payload(error))
+            exchange.sse("[DONE]")
+
+        exchange.guarded_stream(job, run, send_error)
+
+    return job, answer_streamed if streamed else answer

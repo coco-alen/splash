@@ -131,9 +131,48 @@ class ComputerSessionTests(HarnessTestCase):
         )
         self.assertEqual(status, 400)
         status, _ = _post(
-            harness, "/v1/computer/decide", {"session": session, "stream": True}
+            harness, "/v1/computer/decide", {"session": session, "stream": "yes"}
         )
         self.assertEqual(status, 400)
+
+    def test_a_streamed_decision_sends_chunks_and_appends_its_reply(self):
+        runtime = FakeRuntime(Plan([[1], [26], [27]]), Plan([[4]]))
+        harness = self.harness(runtime)
+        session = self._session(harness)
+        _post(
+            harness,
+            "/v1/computer/append",
+            {
+                "session": session,
+                "messages": [{"role": "user", "content": "frame"}],
+                "prefill": False,
+            },
+        )
+        status, content_type, payload = harness.request(
+            "POST", "/v1/computer/decide", {"session": session, "stream": True}
+        )
+        self.assertEqual(status, 200)
+        self.assertTrue(content_type.startswith("text/event-stream"))
+        events = [
+            line[len("data: ") :]
+            for line in payload.decode().splitlines()
+            if line.startswith("data: ")
+        ]
+        self.assertEqual(events[-1], "[DONE]")
+        chunks = [json.loads(e) for e in events[:-1]]
+        content = "".join(
+            c["choices"][0]["delta"].get("content", "") for c in chunks if c["choices"]
+        )
+        self.assertEqual(content, "answer\n")
+        self.assertEqual(chunks[-1]["session"]["messages"], 3)
+        self.assertIn("prompt_tokens", chunks[-1]["usage"])
+        _post(
+            harness,
+            "/v1/computer/append",
+            {"session": session, "messages": [{"role": "user", "content": "next"}]},
+        )
+        rendered, _ = harness.tokenizer.templates[-1]
+        self.assertEqual(rendered[-2], {"role": "assistant", "content": "answer\n"})
 
     def test_get_and_delete(self):
         harness = self.harness(FakeRuntime())
