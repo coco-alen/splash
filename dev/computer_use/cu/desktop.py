@@ -489,6 +489,7 @@ class DesktopAgent:
             {"role": "user", "content": [
                 {"type": "text", "text": f"Task: {instruction}\n\nThe agent's actions:\n" +
                  "\n".join(actions[-30:]) + "\n\n" + windows_text(self.guard) +
+                 _document_line(getattr(self.guard, "anywhere", False)) +
                  "\nThe screen now:"},
                 image_part(self._scaled(shot)),
             ]},

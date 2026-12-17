@@ -68,6 +68,21 @@ class Streamer:
         with self._lock:
             return time.monotonic() - self.changed_at
 
+    def settle_after(self, acted: float, at_least: float = 0.35, still: float = 0.3,
+                     timeout: float = 6.0) -> Image.Image:
+        """The screen once an action done at `acted` has had its effect: at least `at_least`
+        seconds later, and unchanged for `still` seconds of fresh grabs since then."""
+        time.sleep(max(0.0, acted + at_least - time.monotonic()))
+        end = time.monotonic() + timeout
+        quiet_since, last = time.monotonic(), thumbnail(self.grab())
+        while time.monotonic() < end and time.monotonic() - quiet_since < still:
+            time.sleep(0.08)
+            thumb = thumbnail(self.grab())
+            if difference(last, thumb) >= self.threshold:
+                quiet_since = time.monotonic()
+            last = thumb
+        return self.latest
+
     def wait_still(self, still: float = 0.3, timeout: float = 6.0) -> Image.Image:
         """The screen once it has not changed for `still` seconds (or at the timeout)."""
         end = time.monotonic() + timeout
