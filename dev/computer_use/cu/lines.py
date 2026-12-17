@@ -158,7 +158,7 @@ class Recorder:
 class LineAgent(PlanAgent):
     """The planner's executor and accessibility lookups, driven a few lines at a time."""
 
-    def __init__(self, client, guard, expert=None, max_turns: int = 25, lines_per_turn: int = 6,
+    def __init__(self, client, guard, expert=None, max_turns: int = 30, lines_per_turn: int = 6,
                  frame_scale: float = 0.6, verify_end: bool = True, crops: bool = True):
         """`verify_end` has a fresh-context check confirm each done (3-4 s); without it a
         done is accepted when the model wrote it after seeing the screen its lines left."""
