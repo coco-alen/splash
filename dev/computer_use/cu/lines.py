@@ -311,7 +311,8 @@ class LineAgent(PlanAgent):
             # The ladder: no thinking while things work; thinking for the turn after a
             # failure; the large model after repeated ones (below).
             content, usage, took, finished = session.stream(
-                on_text, **({"reasoning_effort": "low", "max_tokens": 1500} if think else {}))
+                on_text, **({"reasoning_effort": "low", "max_tokens": 800,
+                             "thinking_token_budget": 384} if think else {}))
             thought, think = think, False
             counts["thinking_turns"] += thought
             if ending is None and pending[0].strip() and self._take(pending[0]):
