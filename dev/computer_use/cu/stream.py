@@ -141,18 +141,54 @@ class Streamer:
             self.prefill_seconds += time.monotonic() - began
         return True
 
-    def message(self, shot: Image.Image | None = None, full: bool = False) -> dict:
+    def message(self, shot: Image.Image | None = None, full: bool = False,
+                region: tuple | None = None) -> dict:
         """A frame as a session message (the newest grab by default), counted as sent;
-        `full` sends it at the screen's points instead of the stream's scale."""
+        `full` sends it at the screen's points instead of the stream's scale. With `region`
+        (x0, y0, x1, y1 as fractions of the screen) only that part goes in, at 0.75 of the
+        points so its text stays legible: a field typed into is ~150 image tokens to read in
+        (0.16 s), not ~530 (0.41 s)."""
         with self._lock:
             shot = shot if shot is not None else self.latest
             self._sent_thumb, self._sent_at = thumbnail(shot), time.monotonic()
             self._sent_detail = detail(shot)
             self.frames_sent += 1
+        stamp = f"[screen at +{time.monotonic() - self.started:.1f} s] {self.describe()}"
+        if region is not None:
+            x0, y0, x1, y1 = region
+            box = (round(x0 * shot.width), round(y0 * shot.height),
+                   round(x1 * shot.width), round(y1 * shot.height))
+            crop = shot.crop(box)
+            pw, ph = self.points
+            size = (max(1, round((x1 - x0) * pw * 0.75)), max(1, round((y1 - y0) * ph * 0.75)))
+            grid = [round(v * 1000) for v in region]
+            text = (f"{stamp} Only this part of the screen changed: x {grid[0]}-{grid[2]}, "
+                    f"y {grid[1]}-{grid[3]} on the whole screen's 0-1000 grid; the rest is as "
+                    "in the screenshot before.")
+            return {"role": "user", "content": [
+                {"type": "text", "text": text},
+                image_part(crop.resize(size, Image.BILINEAR, reducing_gap=2.0))]}
         w, h = self.points if full else self.size
-        text = f"[screen at +{time.monotonic() - self.started:.1f} s] {self.describe()}"
         return {"role": "user", "content": [
-            {"type": "text", "text": text}, image_part(shot.resize((w, h), Image.BILINEAR, reducing_gap=2.0))]}
+            {"type": "text", "text": stamp},
+            image_part(shot.resize((w, h), Image.BILINEAR, reducing_gap=2.0))]}
+
+    def changed_region(self, shot: Image.Image, margin: float = 0.03) -> tuple | None:
+        """Where `shot` differs from the last frame sent, as fractions of the screen with a
+        margin, or None when nothing was sent yet or nothing changed (the menu bar aside)."""
+        with self._lock:
+            sent = self._sent_detail
+        if sent is None:
+            return None
+        w, h = sent.size
+        top = round(h * 0.03)
+        mask = ImageChops.difference(sent.crop((0, top, w, h)), detail(shot).crop((0, top, w, h)))
+        box = mask.point(lambda v: 255 if v > 24 else 0).getbbox()
+        if box is None:
+            return None
+        x0, y0, x1, y1 = box[0] / w, (box[1] + top) / h, box[2] / w, (box[3] + top) / h
+        return (max(0.0, x0 - margin), max(0.0, y0 - margin),
+                min(1.0, x1 + margin), min(1.0, y1 + margin))
 
     def same_as_sent(self, shot: Image.Image) -> bool:
         """Whether `shot` shows what the last frame sent showed. Stricter than the stillness

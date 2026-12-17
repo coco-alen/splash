@@ -51,7 +51,7 @@ def system_prompt(anywhere: bool, browser: str) -> str:
     files = (f"The user's files are in their home folder {Path.home()}." if anywhere else
              f"The task's files are in the folder {SANDBOX}.")
     apps = ", ".join(sorted(a for a in APPS if a != BROWSER))
-    return f"""You operate a macOS desktop for the user. You see the screen as a stream of screenshots, newest last, each with the frontmost app, its windows and where its document is saved. Coordinates X Y are on a 0-1000 grid over the screenshot.
+    return f"""You operate a macOS desktop for the user. You see the screen as a stream of screenshots, newest last, each with the frontmost app, its windows and where its document is saved. Coordinates X Y are on a 0-1000 grid over the whole screen. When only part of the screen changed, you get just that part with its place on the grid; X Y still refers to the whole screen.
 
 Reply with command lines only, one per line, no other text:
 {GRAMMAR}
@@ -64,7 +64,7 @@ type "12*34="
 look "the result"
 - End your lines with look after anything that changes the screen a lot (opening an app or a dialog, loading a page), unless you know exactly what it will show.
 - Before you copy numbers or text from the screen into anything, end with read, not look: the normal screenshots are too small to read figures reliably.
-- Name elements by their label (the words on them) rather than X Y. X Y only refers to the screenshot you see now.
+- Name elements by their label (the words on them) rather than X Y. X Y only refers to the screen as you see it now.
 - Prefer the keyboard: open "App"; in a browser key cmd+l, type the address, key enter; cmd+n new, cmd+s save, cmd+o open, cmd+a select all. In Finder and in Open and Save dialogs, key cmd+shift+g then type a folder path and key enter.
 - To save: key cmd+s, key cmd+a, type the full file name, key cmd+shift+g, type the folder path, key enter, then press "Save". In TextEdit, key cmd+alt+f shows Find and Replace: type "Find" "old words", type "Replace" "new words", then press "All". TextEdit saves rich text unless you first choose Format > Make Plain Text (key cmd+shift+t). Formatting keys (cmd+b, cmd+i) change the selected text, or what you type next: press them before the text, or select the text first. Use the keys, not the B and I buttons: a click there takes the typing focus off the text.
 - Calculator takes typed input: key escape clears it, then type "12*34=". In Finder, to select several files click the first and cmd+click each next one (a second plain click replaces the selection); then key cmd+c, open "the target folder's path" (cmd+down would open the selected files instead), and key cmd+v to copy them there (the originals stay) or key cmd+alt+v to move them (the originals go). Renaming in Finder (select, key enter) selects the name without its extension.
@@ -159,11 +159,12 @@ class LineAgent(PlanAgent):
     """The planner's executor and accessibility lookups, driven a few lines at a time."""
 
     def __init__(self, client, guard, expert=None, max_turns: int = 25, lines_per_turn: int = 6,
-                 frame_scale: float = 0.6, verify_end: bool = True):
+                 frame_scale: float = 0.6, verify_end: bool = True, crops: bool = True):
         """`verify_end` has a fresh-context check confirm each done (3-4 s); without it a
         done is accepted when the model wrote it after seeing the screen its lines left."""
         super().__init__(client, guard)
         self.verify_end = verify_end
+        self.crops = crops  # a small change goes in as its region, not the whole screen
         self._layout, self._instruction, self._read_done = frozenset(), "", False
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
@@ -308,6 +309,7 @@ class LineAgent(PlanAgent):
                   "app_changed": 0}
         self.counts = counts
         gap, gap_parts = 0.0, {}
+        crops_in_a_row = 0
         watch = time.time()
         stream.paused.set()  # frames go in at the turns' ends, below, not on their own
         began = time.monotonic()
@@ -477,8 +479,15 @@ class LineAgent(PlanAgent):
                 session.append(reply, prefill=True)
             else:
                 counts["frames"] += 1
+                region = None if full else stream.changed_region(shot)
+                if region is not None and self.crops and crops_in_a_row < 4 and \
+                        (region[2] - region[0]) * (region[3] - region[1]) <= 0.25:
+                    crops_in_a_row += 1  # a small change: only its region goes in
+                    counts["crops"] = counts.get("crops", 0) + 1
+                else:
+                    region, crops_in_a_row = None, 0  # a whole frame now and then
                 sender = threading.Thread(target=session.append,
-                                          args=(reply + [stream.message(shot, full)],),
+                                          args=(reply + [stream.message(shot, full, region)],),
                                           kwargs={"prefill": True}, daemon=True)
                 sender.start()
                 mark = time.monotonic()
