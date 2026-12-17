@@ -301,7 +301,8 @@ class LineAgent(PlanAgent):
                 and frontmost()[0] == "Finder" and not self._editing_text():
             raise Steer("Finder cannot cut files: select them, key cmd+c, open the target "
                           "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
-        read_elsewhere = self._read_done and self._read_app != frontmost()[0]
+        read_elsewhere = command == "type" and self._read_done and \
+            self._read_app != frontmost()[0]  # (only typing needs the frontmost app here)
         if command == "type" and not read_elsewhere and args and \
                 args[-1].strip().lower() not in self._instruction.lower() and re.search(
                 r"\b(largest|smallest|biggest|newest|oldest|most|least|total|sum|add them|"
