@@ -1,0 +1,87 @@
+# Live mode: a voice-driven agent that keeps running
+
+The plan set on 2026-12-17, after the 15-task suite reached 15/15 in about 5 minutes
+(STREAMING.md). Speed tuning of the suite is paused; this is what gets built next, in
+this order. Each step is usable on its own.
+
+## What it becomes
+
+```
+.venv/bin/python -m cu live          # starts what is missing, then listens until Ctrl+C
+```
+
+One process holds one computer-use session on the Splash server for as long as it runs.
+The screen streams into that session all the time. You speak; the words become a task;
+the agent acts and says in a sentence what it is doing. Speaking again interrupts it.
+When a task ends it goes back to listening.
+
+```
+microphone -> VAD -> Qwen3-ASR (splash-omni) -> instant grammar -> task queue
+                                                     |  "stop", "wait", "undo"
+screen -> Streamer -> resident session (Qwen4, Splash) -> command lines -> guard -> Mac
+                              |  stuck                        |  milestones
+                              v                               v
+                      Kimi (Inco), optional          Qwen3-TTS (splash-omni) -> speaker
+```
+
+## Steps
+
+| # | Step | What it gives | State |
+|---|---|---|---|
+| A | `cu live`, typed commands: one resident session, task after task, a new command interrupts the running one | continuous operation (roadmap 5); the base for voice | next |
+| B | Streaming input: the screen keeps going into the session while idle; a turn starts deciding while the screen settles and is redone if the screen changed | roadmap 1 | after A |
+| C | Voice in: microphone, energy VAD, Qwen3-ASR 0.6B on splash-omni, speculative transcription while you still speak, an instant grammar for stop / wait / go on | roadmap 3 | after A |
+| D | Voice out: Qwen3-TTS 0.6B on splash-omni, streamed; one short sentence at a task's start, at a refusal or a change of plan, and at its end | roadmap 4 | after C |
+| E | Expert: on by default with a key, `--no-expert` off, several recent frames instead of one, asked in the background so the local model keeps working | roadmap 2 | after A |
+| F | All apps: the allow-list becomes a deny-list, with the rules below | roadmap 6 | last, on the user's word |
+
+## What already exists, and what the steps really change
+
+**Streaming input (roadmap 1).** The line agent already sends each turn's frame the
+moment its last line has run, and the server reads it in while the screen settles; a
+later change follows as a crop. Per turn the gap is about 0.45 s (settle 0.16 s, build
+0.10 s, read-in about 0.15 s) of about 2.2 s. So step B can take perhaps 0.2 s a turn
+from tasks in a row. Where streaming pays is live mode: with the session resident and
+the idle screen already read in, a spoken task needs no session set-up and no first
+frame (0.7 s today), so the first action can start about 0.3 s after the words are
+known.
+
+**Expert with images (roadmap 2).** Kimi already gets a screenshot with every consult,
+masked to the windows of allowed apps, and `--no-expert` turns it off. What is missing:
+it sees one frame, not the last few; a consult blocks the agent for about 6 s; and the
+masking must be rethought for step F (see below).
+
+**Voice (roadmap 3, 4).** `~/project/splash-omni` has the models on disk (Qwen3-ASR and
+Qwen3-TTS, 0.6B and 1.7B) and OpenAI-compatible `/v1/audio/transcriptions` and
+`/v1/audio/speech` endpoints. Memory: Qwen4-35B at Q4 takes about 22 GiB of this Mac's
+48; the two 0.6B speech models add about 3.
+
+## Decisions taken (say so if any should differ)
+
+- **No browser page for the voice loop.** A page would sit on the screen the agent is
+  operating. The microphone is read by the `cu live` process itself; the dashboard
+  (`cu app`) shows the transcript, the task and each step, and can be on another display
+  or a phone.
+- **Interruption.** A new utterance stops the running task at the next line (lines are
+  about 0.1 s each); "stop" and "wait" are matched without a model. Touching the mouse
+  or keyboard no longer ends everything in live mode: it pauses the agent until you say
+  "go on", since you will be at the Mac while you talk to it.
+- **Spoken commentary is short and never blocks.** One sentence, written by the local
+  model as a `say "..."` line or made from the event (a refusal, a consult, a finish);
+  actions do not wait for the audio, and a newer sentence replaces one not yet spoken.
+- **The agent's own voice must not be heard as a command.** The microphone is ignored
+  while the agent speaks unless the input is much louder than the output (barge-in), or
+  headphones are in use.
+
+## Step F: all apps
+
+Today the guard allows seven apps and refuses the rest. With every app open to it, these
+stay, whatever the app:
+
+- never types into a password field; never answers a system permission prompt;
+- never deletes, sends, pays, signs in or out, or installs; in live mode these become
+  spoken confirmations ("Send it? Say yes.") rather than flat refusals, if you want that;
+- never touches terminals, VS Code, Passwords, Keychain Access, System Settings;
+- screenshots that leave the Mac (to Kimi) show only the frontmost app's windows, and
+  none at all from Mail, Messages, Notes, Photos, banking or password apps unless you
+  allow it per app; with `--no-expert` nothing leaves the Mac.
