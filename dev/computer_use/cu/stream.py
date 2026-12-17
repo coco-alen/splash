@@ -109,9 +109,11 @@ class Streamer:
     def wait_still(self, still: float = 0.3, timeout: float = 6.0) -> Image.Image:
         """The screen once it has not changed for `still` seconds (or at the timeout)."""
         end = time.monotonic() + timeout
-        while time.monotonic() < end and self.still_for() < still:
-            time.sleep(0.05)
-        return self.latest
+        while True:
+            self.grab()  # its own grabs: the background ones stop while the stream is paused
+            if self.still_for() >= still or time.monotonic() >= end:
+                return self.latest
+            time.sleep(0.04)
 
     # --- frames into the session -----------------------------------------------
 
