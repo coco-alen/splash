@@ -382,6 +382,8 @@ class LineAgent(PlanAgent):
                   flush=True)
             if control.aborted():
                 status = "aborted"
+            elif control.screen_locked():
+                status = "interrupted"  # the Mac locked itself: run the task again later
             elif control.user_input_since(watch):
                 status = "interrupted"
             if status:

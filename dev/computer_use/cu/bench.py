@@ -41,6 +41,7 @@ def run_suite(client, sandbox, port: int, ids: list[str], label: str = "",
         while queue:
             task_id, attempt = queue.pop(0)
             task = suite.SUITE_BY_ID.get(task_id) or realweb.REAL_BY_ID[task_id]
+            control.wait_until_unlocked()
             control.wait_until_idle(idle)
             print(f"[{task.id}] {task.instruction}", flush=True)
             suite.quit_apps()

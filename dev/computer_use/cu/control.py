@@ -102,6 +102,20 @@ def wait_until_idle(seconds: float, log=print) -> None:
         time.sleep(5)
 
 
+def screen_locked() -> bool:
+    """Whether the login window covers the desktop (the Mac locked itself, idle)."""
+    info = Quartz.CGSessionCopyCurrentDictionary() or {}
+    return bool(info.get("CGSSessionScreenIsLocked"))
+
+
+def wait_until_unlocked(log=print) -> None:
+    """Block while the screen is locked: the agent never touches the login window."""
+    if screen_locked():
+        log("  the screen is locked; waiting for the user to unlock it")
+        while screen_locked():
+            time.sleep(10)
+
+
 def position() -> tuple[float, float]:
     loc = Quartz.CGEventGetLocation(Quartz.CGEventCreate(None))
     return loc.x, loc.y
