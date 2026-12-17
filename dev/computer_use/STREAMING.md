@@ -239,6 +239,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13a | a small change goes in as its region (~150 image tokens, 0.16 s), a whole frame every fifth time | 13/15 | 7.0 min (2.32 s a turn; gap 0.65 s, read-in wait 0.07 s) |
 | v13b | 30 turns a task; cmd+b/i/u right after typing refused in TextEdit | 13/15 | 8.7 min (2.43 s a turn; Kimi gave a wrong sum, which the agent saved) |
 | v13c | settle 0.12 s then 0.15 s still (median 0.20 s, from 0.31); Kimi gives no figures | 12/15 | 8.5 min (2.37 s a turn, gap 0.63 s) |
+| v13d | tab refused in TextEdit's Find bar | 14/15 | 6.0 min (median task 16 s, 152 turns, 2.39 s a turn) |
 
 Asking for more lines a turn did what it asked (turns of four or more actions went from
 18 to 49) and cost accuracy: blind runs through Finder's paste and rename dialogs failed
