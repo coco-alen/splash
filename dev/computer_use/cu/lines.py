@@ -566,7 +566,9 @@ class LineAgent(PlanAgent):
         self._last = command
         previous = parse(ran[-2]) if len(ran) >= 2 else None
         if command == "key" and front == "TextEdit" and previous and previous[0] == "type" and \
+                previous[1] and not previous[1][-1].endswith(("\\n", "\n")) and \
                 " ".join(args).lower().replace(" ", "") in ("cmd+b", "cmd+i", "cmd+u"):
+            # (after a new line it sets the next line's style, which is meant)
             report.append(f"{line.strip()} -> refused: it would change only what you type next, "
                           "not the text just typed: select that text first (for a line: key "
                           "cmd+left, key shift+cmd+right), or press it before typing")
