@@ -241,6 +241,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13c | settle 0.12 s then 0.15 s still (median 0.20 s, from 0.31); Kimi gives no figures | 12/15 | 8.5 min (2.37 s a turn, gap 0.63 s) |
 | v13d | tab refused in TextEdit's Find bar | 14/15 | 6.0 min (median task 16 s, 152 turns, 2.39 s a turn) |
 | v13e | steering refusals end the turn without a thinking turn; a read before typing in largest/total/count tasks | 14/15 | 6.8 min (2.37 s a turn) |
+| v13f | of elements with the same label, the text field is clicked (TextEdit's Replace field) | 15/15 | 5.9 min (median task 18 s, 2.19 s a turn) |
 
 Asking for more lines a turn did what it asked (turns of four or more actions went from
 18 to 49) and cost accuracy: blind runs through Finder's paste and rename dialogs failed
