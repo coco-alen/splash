@@ -212,6 +212,8 @@ class Streamer:
     def _run(self):
         while not self._stop.is_set():
             time.sleep(self.every)
+            if self.paused.is_set():  # frames go in at the agent's turns, which grab for
+                continue  # themselves: a grab here would only delay theirs (one capture at a time)
             try:
                 self.grab()
                 if self.still_for() >= self.hold and \
