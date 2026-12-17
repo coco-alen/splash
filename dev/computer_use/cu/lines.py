@@ -107,8 +107,11 @@ class LineAgent(PlanAgent):
     """The planner's executor and accessibility lookups, driven a few lines at a time."""
 
     def __init__(self, client, guard, expert=None, max_turns: int = 25, lines_per_turn: int = 6,
-                 frame_scale: float = 0.6):
+                 frame_scale: float = 0.6, verify_end: bool = False):
+        """`verify_end` has a fresh-context check confirm each done (3-4 s); without it a
+        done is accepted when the model wrote it after seeing the screen its lines left."""
         super().__init__(client, guard)
+        self.verify_end = verify_end
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
         self.expert, self.max_turns, self.lines_per_turn = expert, max_turns, lines_per_turn
@@ -286,7 +289,18 @@ class LineAgent(PlanAgent):
             looped = bool(ran) and (exact in [e for e, _ in patterns[-6:]] or
                                     bool(patterns) and pattern == patterns[-1][1])
             patterns.append((exact, pattern))
-            if kind == "done":
+            acted = any((parse(line) or ("",))[0] not in ("done", "look", "expect", "help",
+                                                          "fail") for line in ran)
+            if kind == "done" and acted:
+                # SGLive: a done written right after this turn's actions guesses at a screen
+                # it has not seen; it looks first (one turn, ~1.3 s, against a 3-4 s check).
+                follow.append("Not confirmed yet: your lines just ran. If this newest "
+                              "screenshot shows the task finished, write done again.")
+                kind = "look"
+            elif kind == "done" and not self.verify_end:
+                answer, status = ending[1], "success"
+                break
+            elif kind == "done":
                 answer = ending[1]
                 self._settle()
                 complete, missing, verdict = self.actor.check(instruction, history,
