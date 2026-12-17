@@ -95,11 +95,11 @@ MODCLICK = re.compile(r"^\s*(?:key\s+)?((?:cmd|shift)(?:\+(?:cmd|shift))*)\+clic
 
 
 def front_title() -> str:
-    """The title of the frontmost app's front window ("budget.csv", "Calculator")."""
+    """The title of the front window ("budget.csv", "Calculator"): the first ordinary window
+    of the list, which runs front to back (no frontmost() call and its 20 ms run-loop spin)."""
     from .guard import onscreen_windows
-    _, pid = frontmost()
     for w in onscreen_windows():
-        if w.get("kCGWindowOwnerPID") == pid and w.get("kCGWindowLayer", 0) == 0:
+        if w.get("kCGWindowLayer", 0) == 0 and (w.get("kCGWindowBounds") or {}).get("Height", 0) > 40:
             return str(w.get("kCGWindowName") or "")
     return ""
 
@@ -503,6 +503,12 @@ class LineAgent(PlanAgent):
             # last action settles; a later change follows as one more frame. A screen that
             # shows nothing new goes in as a sentence, not a frame (no image to read in).
             ended = time.monotonic()
+            # The frame's text (windows, the document's path: ~55 ms when they changed) is
+            # worked out beside the screen grab (~60 ms) instead of after it.
+            described = {}
+            describer = threading.Thread(target=lambda: described.update(text=stream.describe()),
+                                         daemon=True)
+            describer.start()
             reply = [{"role": "assistant",
                       "content": "\n".join(ran) or MARKER.split(content)[0].strip()},
                      {"role": "user", "content": "\n".join(follow) or "Go on."}]
@@ -534,8 +540,10 @@ class LineAgent(PlanAgent):
                     counts["crops"] = counts.get("crops", 0) + 1
                 else:
                     region, crops_in_a_row = None, 0  # a whole frame now and then
+                describer.join()
                 sender = threading.Thread(target=session.append,
-                                          args=(reply + [stream.message(shot, full, region)],),
+                                          args=(reply + [stream.message(shot, full, region,
+                                                                        described.get("text"))],),
                                           kwargs={"prefill": True}, daemon=True)
                 sender.start()
                 mark = time.monotonic()

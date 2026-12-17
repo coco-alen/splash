@@ -146,7 +146,7 @@ class Streamer:
         return True
 
     def message(self, shot: Image.Image | None = None, full: bool = False,
-                region: tuple | None = None) -> dict:
+                region: tuple | None = None, described: str | None = None) -> dict:
         """A frame as a session message (the newest grab by default), counted as sent;
         `full` sends it at the screen's points instead of the stream's scale. With `region`
         (x0, y0, x1, y1 as fractions of the screen) only that part goes in, at 0.75 of the
@@ -157,7 +157,8 @@ class Streamer:
             self._sent_thumb, self._sent_at = thumbnail(shot), time.monotonic()
             self._sent_detail = detail(shot)
             self.frames_sent += 1
-        stamp = f"[screen at +{time.monotonic() - self.started:.1f} s] {self.describe()}"
+        text = described if described is not None else self.describe()
+        stamp = f"[screen at +{time.monotonic() - self.started:.1f} s] {text}"
         if region is not None:
             x0, y0, x1, y1 = region
             box = (round(x0 * shot.width), round(y0 * shot.height),
