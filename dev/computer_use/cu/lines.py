@@ -309,7 +309,8 @@ class LineAgent(PlanAgent):
         read_elsewhere = command == "type" and self._read_done and \
             bool(self._read_apps - {typing_into}) and not (self._unread - {typing_into})
         if command == "type" and not read_elsewhere and args and \
-                args[-1].strip().lower() not in self._instruction.lower() and re.search(
+                args[-1].strip().lower() not in self._instruction.lower() and \
+                not args[-1].strip().startswith(("/", "~")) and re.search(
                 r"\b(largest|smallest|biggest|newest|oldest|most|least|total|sum|add them|"
                 r"how many|count)\b", self._instruction.lower()):
             raise Steer("this task's answer depends on what the screen shows: bring the "
