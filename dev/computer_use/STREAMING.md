@@ -261,6 +261,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13w | a read counts for typing into another app; the end check gets the task's folders listed | 15/15 | 7.0 min |
 | v13x | the check's folder listing with sizes | 13/15 | 7.7 min (curly quotes missed a menu item; the read check refused 3 times) |
 | v13y | labels matched without quote marks; a right-click prefers a list item; every app read remembered | 15/15 | 4.8 min (median task 15 s, 165 turns, 1.73 s a turn) |
+| v13z | (the same code again) | 15/15 | 5.5 min |
 
 What v13 changed, and why it was faster:
 
