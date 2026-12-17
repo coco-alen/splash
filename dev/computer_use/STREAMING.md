@@ -140,6 +140,60 @@ and frames go in at 3/4 of the screen's points (~820 image tokens).
 | + low-effort check, 3/4 frames | 11/15 | 4 | 13.8 min | 58 s |
 | + file-name fields selected, Kimi at half the turns | 13/15 | 4 | 14.6 min | 29 s |
 
+That last row's Kimi count was a bug: the line agent never reset the expert's
+consult budget, so the first task that needed help spent the whole run's four.
+
+## What SGLive does, and what we took (v11)
+
+SGLive (sglang-omni `examples/sglive`, PR 5338, closed 2026-12-17) is a voice
+computer-use agent built as a cascade of OpenAI-compatible endpoints: energy VAD,
+Qwen3-ASR, an "instant grammar" for stop, dictation and opening apps, one text-only
+routing call, then a screenshot executor that writes a few action lines per call,
+each run as it is written (the same idea as v10, from Freefall). Its numbers are on
+an H200 or 4090s: an executor step is about 0.23 s, end of speech to first action
+0.74-1.06 s after speculative ASR.
+
+It does **not** stream video into a model session. Every step is a stateless request
+with one fresh screenshot and a short text history (8 turns); its GAPS.md lists the
+missing pieces we built into Splash: no KV eviction for a long action loop, no way to
+inject into a running session, no prefix-cache hit on image prompts. On an H200 the
+image prefill is about 0.1 s and the step is bound by decoding; on this Mac a frame
+is about 0.7 s to read in, so the session and the frame overlap still pay here.
+
+What we took:
+
+| From SGLive | Here |
+|---|---|
+| "NO EFFECT: the screen did not change" from a screen difference | a turn that changed nothing goes in as a sentence, not a frame (no image to read in) |
+| `wait` polls until the screen is still | `wait N` ends when the screen holds still, at most N s |
+| a failed action comes back with the real options (a select's option list) and the model corrects itself without thinking | a missing label comes back with the window's closest labels; one broken line gets a fast turn, a second one a thinking turn |
+| lines stop when the foreground window changes | lines stop when another app comes to the front (other than by `open`) |
+| a reply with no command line is handled, not looped on | it is asked again at once, without using a turn |
+
+Not taken: the instant grammar and speculative ASR (they belong to the voice path,
+next), the pre-execution confirmation of send / submit / delete / pay (the guard here
+refuses those outright).
+
+Other fixes in the same runs: a reply cut at a chat-template marker (Qwen4 at times ends
+a line with `<tool_call>`, and one left in the session was copied for 25 turns);
+`cmd+click` / `shift+click` (Qwen4 and Kimi both reached for a modifier click to select
+several files, and there was none); Finder's "Use .txt" button refused (twice a rich-text
+or OpenDocument file renamed to .txt passed both the check and Kimi); a missing label
+located without thinking and without waiting on a still screen (3.6 s to about 1 s);
+loops matched exactly over six turns.
+
+| Run (same 15 tasks) | Done | Turns | Thinking turns | Kimi | Wall time | Median task |
+|---|---|---|---|---|---|---|
+| v10d | 13/15 | 188 | 28 | 4 (33 s) | 14.6 min | 29 s |
+| v11c (frames skipped, wait, labels, per-task Kimi, wide loops) | 13/15 | 212 | 43 | 16 (125 s) | 15.5 min | 63 s |
+| v11d (+ modifier clicks, "Use .ext" refused, fast locate, exact loops) | 13/15 | 166 | 23 | 6 (53 s) | 10.2 min | 35 s |
+
+Per turn, v11d spends 3.7 s against 4.6 s in v10d. Time executing lines fell from
+309 s to 126 s, mostly the locate fix. The gap between turns (settle plus the frame's
+read-in) is about 1.0 s at the median; 20 turns of 166 sent no frame at all. What is
+left is mostly turns the model wanders through: run to run, one task can take 5 turns
+or 13.
+
 ## The native mode
 
 A session API on the server, backed by a resident chain in the engine.

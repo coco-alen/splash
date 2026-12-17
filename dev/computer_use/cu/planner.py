@@ -277,9 +277,15 @@ class PlanAgent:
             reasoning="none")  # a point, not a plan: no thinking
         self.locates += 1
         action = reply.action or {}
-        if action.get("action") != "left_click" or not action.get("coordinate"):
+        coordinate = action.get("coordinate")
+        if isinstance(coordinate, str):  # without thinking it is at times "[x, y]"
+            coordinate = re.findall(r"-?\d+(?:\.\d+)?", coordinate)
+        if action.get("action") != "left_click" or not coordinate or len(coordinate) < 2:
             return None
-        return self.actor._point(action["coordinate"])
+        try:
+            return self.actor._point([float(coordinate[0]), float(coordinate[1])])
+        except (TypeError, ValueError):
+            return None
 
     @staticmethod
     def _file_name_field(text: str) -> bool:
