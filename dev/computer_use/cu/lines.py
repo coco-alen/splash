@@ -62,7 +62,14 @@ open "Calculator"
 key escape
 type "12*34="
 look "the result"
-- End your lines with look after anything that changes the screen a lot (opening an app or a dialog, loading a page), unless you know exactly what it will show.
+- End your lines with look after anything that changes the screen a lot (opening an app or a dialog, loading a page), unless you know exactly what it will show. Selecting, typing and pressing keys in a field you can see do not need a look: keep writing. When you know a dialog will open, write expect with its words and go on, for example:
+click "notes.txt"
+key cmd+c
+key cmd+s
+expect "Save As"
+type "total.txt"
+key enter
+- One line a turn is slow: each turn costs about a second of waiting.
 - Before you copy numbers or text from the screen into anything, end with read, not look: the normal screenshots are too small to read figures reliably.
 - Name elements by their label (the words on them) rather than X Y. X Y only refers to the screenshot you see now.
 - Prefer the keyboard: open "App"; in a browser key cmd+l, type the address, key enter; cmd+n new, cmd+s save, cmd+o open, cmd+a select all. In Finder and in Open and Save dialogs, key cmd+shift+g then type a folder path and key enter.
@@ -393,6 +400,9 @@ class LineAgent(PlanAgent):
             # last action settles; a later change follows as one more frame. A screen that
             # shows nothing new goes in as a sentence, not a frame (no image to read in).
             ended = time.monotonic()
+            if self.acted is not None:  # the last action's quickest response, before grabbing
+                when, command = self.acted
+                time.sleep(max(0.0, when + self._pause(command)[0] - time.monotonic()))
             reply = [{"role": "assistant",
                       "content": "\n".join(ran) or MARKER.split(content)[0].strip()},
                      {"role": "user", "content": "\n".join(follow) or "Go on."}]
