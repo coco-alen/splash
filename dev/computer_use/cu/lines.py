@@ -105,6 +105,34 @@ def parse(line: str):
     return command, args
 
 
+class Recorder:
+    """Records steps on a thread of its own: scaling and saving a step's screenshot takes
+    ~30 ms, a few hundred times a run, none of which the agent needs to wait for."""
+
+    def __init__(self, record, prepare):
+        import queue
+        import threading
+        self.record, self.prepare = record, prepare
+        self.queue = queue.Queue()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def __call__(self, entry, shot, zoom=None):
+        self.queue.put((entry, shot, zoom))
+
+    def _run(self):
+        while (item := self.queue.get()) is not None:
+            entry, shot, zoom = item
+            try:
+                self.record(entry, self.prepare(shot), zoom)
+            except Exception as error:  # a record lost is not a task lost
+                print(f"  record: {error}", flush=True)
+
+    def close(self):
+        self.queue.put(None)
+        self.thread.join(timeout=30)
+
+
 class LineAgent(PlanAgent):
     """The planner's executor and accessibility lookups, driven a few lines at a time."""
 
@@ -131,9 +159,11 @@ class LineAgent(PlanAgent):
         stream = Streamer(session, lambda: windows_text(self.guard) +
                           _document_line(anywhere), scale=self.frame_scale).start()
         self.stream = stream
+        saving = Recorder(record, lambda shot: self._marked(shot, []))
         try:
-            return self._turns(session, stream, record, instruction)
+            return self._turns(session, stream, saving, instruction)
         finally:
+            saving.close()  # every step recorded, in order, before the task ends
             stream.stop()
             session.close()
 
@@ -260,7 +290,7 @@ class LineAgent(PlanAgent):
                     "timing": {"turn": time.monotonic() - began, "gap_before": gap,
                                "gap_parts": gap_parts,
                                "first_line": (first_line_at or time.monotonic()) - began}},
-                   self._marked(stream.latest, []), None)
+                   stream.latest, None)
             print(f"  turn {turn} ({took:.1f}s, first line at "
                   f"{(first_line_at or time.monotonic()) - began:.1f}s): {ran} -> {ending}",
                   flush=True)
@@ -310,7 +340,7 @@ class LineAgent(PlanAgent):
                 record({"step": f"check{turn:02d}", "seconds": verdict.get("seconds", 0),
                         "verify": verdict, "action": {"check": complete},
                         "result": "complete" if complete else f"not complete: {missing}"},
-                       self._marked(stream.latest, []), None)
+                       stream.latest, None)
                 if complete:
                     status = "success"
                     break
@@ -444,5 +474,5 @@ class LineAgent(PlanAgent):
         history.append(f"{len(history) + 1}. {line.strip()} -> {result}")
         record({"step": len(history), "seconds": 0, "action": step, "result": result,
                 "timing": {"line": time.monotonic() - began}},
-               self._marked(self.stream.latest, []), None)
+               self.stream.latest, None)
         return ("broke", f"{line.strip()}: {result}") if result.startswith("refused") else None
