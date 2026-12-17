@@ -194,6 +194,12 @@ class LineAgent(PlanAgent):
             if moved:
                 raise Refused("X Y referred to an earlier screen; name the element by its label")
             coordinate = [float(args[0]), float(args[1])]
+        if command in ("click", "double", "right", "press") and coordinate is None and \
+                re.search(r"\b\d{1,4}\s*,?\s+\d{1,4}\b", " ".join(args)):
+            if len(args) > 1 and re.search(r"[A-Za-z]", args[0]):
+                args = args[:1]  # click "a.png" at 352, 200: the label is enough
+            else:  # "right - click 457 400" read as a label would be looked for, and found
+                raise Refused("write click X Y alone, or the element's label in quotes")
         if command == "wait":
             # Until the screen holds still (SGLive's wait), at most the seconds asked for.
             began = time.monotonic()
