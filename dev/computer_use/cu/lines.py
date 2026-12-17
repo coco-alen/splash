@@ -557,7 +557,12 @@ class LineAgent(PlanAgent):
                     counts["frames"] += 1
                     counts["second_frames"] += 1
                     mark = time.monotonic()
-                    session.append([stream.message(stream.grab())], prefill=True)
+                    late = stream.grab()  # what changed after the first frame: often small
+                    region = stream.changed_region(late) if self.crops else None
+                    if region is not None and \
+                            (region[2] - region[0]) * (region[3] - region[1]) > 0.45:
+                        region = None
+                    session.append([stream.message(late, region=region)], prefill=True)
                     parts["second_frame"] = round(time.monotonic() - mark, 2)
             self._front, self._last = frontmost()[0], None
             gap = round(time.monotonic() - ended, 2)
