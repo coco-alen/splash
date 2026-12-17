@@ -127,6 +127,11 @@ def parse(line: str):
     return command, args
 
 
+class Steer(Refused):
+    """A refusal of a known mistake that says how to do it instead (copy for move, a .txt
+    name in a rich-text Save dialog): the model needs the hint, not a thinking turn."""
+
+
 class Recorder:
     """Records steps on a thread of its own: scaling and saving a step's screenshot takes
     ~30 ms, a few hundred times a run, none of which the agent needs to wait for."""
@@ -228,12 +233,12 @@ class LineAgent(PlanAgent):
             return f"waited {time.monotonic() - began:.1f} s", {"action": "wait"}
         if command in ("press", "click") and args and \
                 re.fullmatch(r"use \.\w{1,5}", " ".join(args).strip().lower()):
-            raise Refused("changing a file's extension does not convert it: save it in that "
+            raise Steer("changing a file's extension does not convert it: save it in that "
                           "format instead (in TextEdit key cmd+shift+t makes plain text, then "
                           "save)")
         if command == "key" and " ".join(args).lower().replace(" ", "") in ("cmd+x", "command+x") \
                 and frontmost()[0] == "Finder" and not self._editing_text():
-            raise Refused("Finder cannot cut files: select them, key cmd+c, open the target "
+            raise Steer("Finder cannot cut files: select them, key cmd+c, open the target "
                           "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
         if command == "type" and not self._read_done:
             # Figures copied from a 0.6 frame get misread (158.75 as 150.75, v12l): a figure
@@ -241,22 +246,22 @@ class LineAgent(PlanAgent):
             figures = [f for f in re.findall(r"\d[\d.,]*\d", args[-1] if args else "")
                        if sum(c.isdigit() for c in f) >= 3 and f not in self._instruction]
             if figures:
-                raise Refused(f"you are typing figures from the screen ({figures[0]}): end a "
+                raise Steer(f"you are typing figures from the screen ({figures[0]}): end a "
                               "turn with read first, to see them in full detail")
         if command == "type" and args and re.fullmatch(r"[^/\\\n]+\.txt", args[-1].strip()) \
                 and frontmost()[0] == "TextEdit" and self._rich_text_save():
-            raise Refused("this Save dialog saves rich text (its format reads Rich Text "
+            raise Steer("this Save dialog saves rich text (its format reads Rich Text "
                           "Document), so the file would not be plain text: key escape, key "
                           "cmd+shift+t (Make Plain Text), then key cmd+s again")
         if command == "key" and frontmost()[0] == "Finder" and not self._editing_text():
             combo = " ".join(args).lower().replace(" ", "").replace("option", "alt")
             words = set(re.findall(r"[a-z]+", self._instruction.lower()))
             if combo == "cmd+v" and "move" in words and "copy" not in words:
-                raise Refused("the task says move: cmd+v would copy the files and leave the "
+                raise Steer("the task says move: cmd+v would copy the files and leave the "
                               "originals; key cmd+alt+v moves them")
             if combo == "cmd+alt+v" and ("copy" in words or "backup" in words) \
                     and "move" not in words:
-                raise Refused("the task says copy: cmd+alt+v would move the original away; "
+                raise Steer("the task says copy: cmd+alt+v would move the original away; "
                               "key cmd+v copies")
         if command == "press" and len(args) == 1 and args[0].lower() in KEYS:
             command = "key"  # press "Escape": a key, not a label
@@ -579,7 +584,7 @@ class LineAgent(PlanAgent):
                           "document, so the next text would go into it: fill the fields by "
                           'label instead, type "Find" "old" and type "Replace" "new" (key '
                           "cmd+alt+f shows them), then press \"All\"")
-            return ("broke", f"{line.strip()}: tab in TextEdit's Find bar")
+            return ("look", "")  # the refusal says what to do: no thinking turn for it
         if command == "key" and front == "TextEdit" and previous and previous[0] == "type" and \
                 previous[1] and not previous[1][-1].endswith(("\\n", "\n")) and \
                 " ".join(args).lower().replace(" ", "") in ("cmd+b", "cmd+i", "cmd+u"):
@@ -587,7 +592,7 @@ class LineAgent(PlanAgent):
             report.append(f"{line.strip()} -> refused: it would change only what you type next, "
                           "not the text just typed: select that text first (for a line: key "
                           "cmd+left, key shift+cmd+right), or press it before typing")
-            return ("broke", f"{line.strip()}: format keys after typing change the next text")
+            return ("look", "")
         named_file = re.compile(r".+\.[A-Za-z0-9]{1,5}$")  # a file, not a menu item or button
         if command == "click" and front == "Finder" and len(args) == 1 and \
                 named_file.match(args[0]) and previous and previous[0] == "click" and \
@@ -595,9 +600,12 @@ class LineAgent(PlanAgent):
             # click "a.png", click "b.png", click "c.png", key cmd+c: Qwen4 means all three;
             # a plain click would replace the selection, so the next ones add to it
             args = ["mods=cmd"] + args
-        began = time.monotonic()
+        began, steered = time.monotonic(), False
         try:
             result, step = self._run_line(command, args, start_thumb)
+        except Steer as steer:  # a known mistake, refused with the way to do it
+            result, step = f"refused: {steer}", {"line": line.strip()}
+            steered = True
         except Refused as refused:
             result, step = f"refused: {refused}", {"line": line.strip()}
         if not result.startswith("refused"):
@@ -607,4 +615,6 @@ class LineAgent(PlanAgent):
         record({"step": len(history), "seconds": 0, "action": step, "result": result,
                 "timing": {"line": time.monotonic() - began}},
                self.stream.latest, None)
+        if steered:
+            return ("look", "")  # it ends the turn but is no failure: no thinking turn
         return ("broke", f"{line.strip()}: {result}") if result.startswith("refused") else None
