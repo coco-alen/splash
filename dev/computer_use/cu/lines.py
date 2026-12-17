@@ -216,6 +216,7 @@ class LineAgent(PlanAgent):
         self._steered = False
         self._copied_from = ""  # the Finder folder of the last cmd+c
         self._read_app = ""  # the app in front at the last read
+        self._unread = set()  # apps whose document came to the front since
         self._read_title = ""  # the front window's title at the last read
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
@@ -301,8 +302,11 @@ class LineAgent(PlanAgent):
                 and frontmost()[0] == "Finder" and not self._editing_text():
             raise Steer("Finder cannot cut files: select them, key cmd+c, open the target "
                           "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
+        typing_into = frontmost()[0] if command == "type" else ""
+        # read in another app than the one typed into, and no other app's document opened
+        # since (budget.csv opened in Numbers after a read of the Finder folder)
         read_elsewhere = command == "type" and self._read_done and \
-            self._read_app != frontmost()[0]  # (only typing needs the frontmost app here)
+            self._read_app != typing_into and not (self._unread - {typing_into})
         if command == "type" and not read_elsewhere and args and \
                 args[-1].strip().lower() not in self._instruction.lower() and re.search(
                 r"\b(largest|smallest|biggest|newest|oldest|most|least|total|sum|add them|"
@@ -591,9 +595,9 @@ class LineAgent(PlanAgent):
             title = front_title()
             if full:  # what was read, and in which app (typing it back there proves nothing)
                 self._read_done, self._read_title = True, title
-                self._read_app = front_owner()
+                self._read_app, self._unread = front_owner(), set()
             elif re.search(r"\.[A-Za-z0-9]{1,5}$", title) and title != self._read_title:
-                self._read_done = False  # a file opened since the read: read it too
+                self._unread.add(front_owner())  # an app's document came up since the read
             if stream.same_as_sent(shot) and not full:
                 counts["unchanged"] += 1
                 reply[1]["content"] += ("\nThe screen has not changed since your last "
