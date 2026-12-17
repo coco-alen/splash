@@ -81,6 +81,42 @@ A native prefill-only job (point 1) would save one decoded token per frame.
 The time left is in the client: each step spends about 1 s in the model and
 4 s in acting, settling, the guard and recording.
 
+## A continuous stream and plans made ahead (v9)
+
+`cu do` (and `cu desktop --plan`) now stream the screen all the time: a thread
+grabs it every 150 ms and sends each frame that changed and then held still for
+250 ms into the session, read in at background priority while actions run. And
+the model plans the whole task in one call, naming elements by their labels; an
+executor runs the steps, finds labels through accessibility (asking the model
+where a label is on the newest frame when it is missing), checks each step's
+expected words, and calls the model again only when a step breaks, at a look
+step, or to confirm the end, which a fresh-context checker also checks. After two
+broken plans or rejected checks the task goes on step by step.
+
+Short instructions on the real desktop got about twice as fast:
+
+| Instruction | Step by step | Planned ahead |
+|---|---|---|
+| A 15% tip in Calculator | 16 s, 4 model calls | 7 s, 2 calls (1.2 s) |
+| The Inception director's birthplace on Wikipedia (Edge) | 27-34 s, 8-10 calls | 17 s, 4 calls (3.0 s) |
+
+The 15 desktop tasks, multi-step file work through Save and Open dialogs, did not:
+
+| Run | Done | Model calls | Wall time |
+|---|---|---|---|
+| Step by step (v8) | 14/15 | 201 | 18.1 min |
+| Planned, first version | 5/15 | - | - |
+| + settle after each step, fresh-context check at the end | 10/15 | 136 | 13.5 min |
+| + hand over after two broken plans | 8/15 | 170 | 15.5 min |
+| + the document's saved path in each frame and in the check | 13/15 | 184 | 17.0 min |
+
+Qwen4's blind plans break at dialogs (a name typed before the field is ready, a
+file saved in the wrong folder, copied instead of moved), and in the last run 11
+of the 15 tasks were handed over to the step-by-step agent. Planning ahead pays
+for tasks the plan can see through; for the rest the next step is a middle way:
+plan a few steps, and have the model glance at the (already streamed) frame after
+each step that changes the screen a lot, a short yes-or-replan answer.
+
 ## The native mode
 
 A session API on the server, backed by a resident chain in the engine.
