@@ -205,6 +205,7 @@ class LineAgent(PlanAgent):
         self._layout, self._instruction, self._read_done = frozenset(), "", False
         self._last_line = ""  # the last line run, across turns
         self._steered = False
+        self._copied_from = ""  # the Finder folder of the last cmd+c
         self._read_title = ""  # the front window's title at the last read
         self.frame_scale = frame_scale
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
@@ -214,6 +215,7 @@ class LineAgent(PlanAgent):
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
         self._run_started = time.monotonic()
         self._instruction, self._read_done, self._last_line = instruction, False, ""
+        self._copied_from = ""
         self._read_title = ""
         if self.expert is not None:
             self.expert.calls = 0  # its consults are counted per task
@@ -319,6 +321,12 @@ class LineAgent(PlanAgent):
                         "the file first, then key enter to rename it")
         if command == "key" and frontmost()[0] == "Finder" and not self._editing_text():
             combo = " ".join(args).lower().replace(" ", "").replace("option", "alt")
+            if combo == "cmd+c":
+                self._copied_from = self.guard._finder_path() or ""
+            elif combo in ("cmd+v", "cmd+alt+v") and self._copied_from and \
+                    self.guard._finder_path() == self._copied_from:
+                raise Steer("this is the folder the files were copied from: pasting here only "
+                            "makes copies of them; open the target folder first")
             words = set(re.findall(r"[a-z]+", self._instruction.lower()))
             if combo == "cmd+v" and "move" in words and "copy" not in words:
                 raise Steer("the task says move: cmd+v would copy the files and leave the "
