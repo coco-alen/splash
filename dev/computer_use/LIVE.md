@@ -100,3 +100,11 @@ One fault seen in Splash Omni: with the 4 GiB cap, a transcription that runs to 
 limit stops the engine ("length-finished DoneEvent has 183 tokens; expected the maximum
 4096"); it restarts in 5 s, and `transcribe` retries. Qwen3-TTS given "draft dot txt to
 final dot txt" spoke 20 s of nonsense: answers with file names in them may come out odd.
+
+## What step B's second half can save (sized on v14b, 15/15 in 304 s)
+
+Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for
+the frame's read-in after the settle 26 s, a second frame 11 s. The read-in already runs
+beside the settle, so deciding while the screen settles can save at most the 24 s of
+settle (8% of the run), and less in practice: a decision redone after a late change
+costs its own time. It is worth building after the voice loop has been tried, not before.
