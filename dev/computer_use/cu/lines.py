@@ -171,6 +171,7 @@ class LineAgent(PlanAgent):
 
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
         self._run_started = time.monotonic()
+        self._instruction, self._read_done = instruction, False
         if self.expert is not None:
             self.expert.calls = 0  # its consults are counted per task
         session = Session(self.client,
@@ -232,6 +233,14 @@ class LineAgent(PlanAgent):
                 and frontmost()[0] == "Finder" and not self._editing_text():
             raise Refused("Finder cannot cut files: select them, key cmd+c, open the target "
                           "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
+        if command == "type" and not self._read_done:
+            # Figures copied from a 0.6 frame get misread (158.75 as 150.75, v12l): a figure
+            # that is not in the task must have been read in full detail first.
+            figures = [f for f in re.findall(r"\d[\d.,]*\d", args[-1] if args else "")
+                       if sum(c.isdigit() for c in f) >= 3 and f not in self._instruction]
+            if figures:
+                raise Refused(f"you are typing figures from the screen ({figures[0]}): end a "
+                              "turn with read first, to see them in full detail")
         if command == "type" and args and re.fullmatch(r"[^/\\\n]+\.txt", args[-1].strip()) \
                 and frontmost()[0] == "TextEdit" and self._rich_text_save():
             raise Refused("this Save dialog saves rich text (its format reads Rich Text "
@@ -447,6 +456,7 @@ class LineAgent(PlanAgent):
                 shot = stream.grab()
                 parts["early_settle"] = round(time.monotonic() - ended, 2)
             full = kind == "read"  # small text to read: this frame at the screen's points
+            self._read_done = self._read_done or full
             if stream.same_as_sent(shot) and not full:
                 counts["unchanged"] += 1
                 reply[1]["content"] += ("\nThe screen has not changed since your last "
