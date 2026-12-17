@@ -263,7 +263,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13y | labels matched without quote marks; a right-click prefers a list item; every app read remembered | 15/15 | 4.8 min (median task 15 s, 165 turns, 1.73 s a turn) |
 | v13z | (the same code again) | 15/15 | 5.7 min (2.12 s a turn) |
 | v14a | the end check's whole screen at 0.6 (its front-window crop has the detail): 19 s of checks, from ~35 | 14/15 | 7.4 min (median task 13 s) |
-| v14b | a typed path needs no read | 15/15 | 4.9 min |
+| v14b | a typed path needs no read | 15/15 | 5.1 min (median task 13 s) |
 
 What v13 changed, and why it was faster:
 
