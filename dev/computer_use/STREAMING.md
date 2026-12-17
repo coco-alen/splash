@@ -250,6 +250,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13l | no background grabs while the stream is paused | 15/15 | 7.6 min (2.55 s a turn; one 109 s finder_sort_pngs) |
 | v13m | a frame's text worked out beside its grab; the front title without a run-loop spin | 15/15 | 4.5 min (median task 15 s, 127 turns, 2.10 s a turn; frame build 0.10 s) |
 | v13n | crops up to 45% of the screen (110 of 189 frames), a whole frame every seventh | 15/15 | 6.0 min (175 turns, 2.07 s a turn; gap 0.48 s) |
+| v13o | a second frame goes in as its region too | 13/15 | 6.4 min (median task 14 s; gap 0.48 s) |
 
 What v13 changed, and why it was faster:
 
