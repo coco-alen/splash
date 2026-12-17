@@ -523,6 +523,14 @@ class LineAgent(PlanAgent):
             self.stream.settle_after(when, at_least=at_least, still=still)
             self.acted = None
 
+    def _find_bar_up(self) -> bool:
+        """Whether TextEdit's Find bar is showing (a text field labelled Find)."""
+        try:
+            self.table.read(frontmost()[1])
+        except Exception:
+            return False
+        return any(e.role == "AXTextField" and e.label == "Find" for e in self.table.elements)
+
     def _rich_text_save(self) -> bool:
         """Whether TextEdit's Save dialog is up with its format set to rich text."""
         try:
@@ -565,6 +573,13 @@ class LineAgent(PlanAgent):
             self._front = front
         self._last = command
         previous = parse(ran[-2]) if len(ran) >= 2 else None
+        if command == "key" and front == "TextEdit" and \
+                " ".join(args).lower().strip() in ("tab", "shift+tab") and self._find_bar_up():
+            report.append(f"{line.strip()} -> refused: tab leaves the Find field for the "
+                          "document, so the next text would go into it: fill the fields by "
+                          'label instead, type "Find" "old" and type "Replace" "new" (key '
+                          "cmd+alt+f shows them), then press \"All\"")
+            return ("broke", f"{line.strip()}: tab in TextEdit's Find bar")
         if command == "key" and front == "TextEdit" and previous and previous[0] == "type" and \
                 previous[1] and not previous[1][-1].endswith(("\\n", "\n")) and \
                 " ".join(args).lower().replace(" ", "") in ("cmd+b", "cmd+i", "cmd+u"):
