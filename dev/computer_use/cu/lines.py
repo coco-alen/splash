@@ -99,7 +99,7 @@ def parse(line: str):
     shift held is ("click", ["mods=cmd", ...])."""
     line = MARKER.split(line)[0].strip().strip("`")
     # right-click, double_click, double click: the commands right and double
-    line = re.sub(r"^(right|double)[-_ ]click\b", r"\1", line, flags=re.I)
+    line = re.sub(r"^(right|double)\s*[-_ ]\s*click\b", r"\1", line, flags=re.I)
     held = MODCLICK.match(line)
     if held:
         parsed = parse("click " + held.group(2))
