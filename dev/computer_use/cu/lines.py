@@ -401,7 +401,9 @@ class LineAgent(PlanAgent):
             pattern = tuple(re.sub(r'"[^"]*"', '""', line) for line in ran)
             exact = tuple(ran)
             looped = bool(ran) and (exact in [e for e, _ in patterns[-6:]] or
-                                    bool(patterns) and pattern == patterns[-1][1])
+                                    len(patterns) >= 2 and pattern == patterns[-1][1]
+                                    == patterns[-2][1])  # one shape three turns running:
+            # click "File", then click "Save" is a menu, not a loop
             patterns.append((exact, pattern))
             acted = any((parse(line) or ("",))[0] not in ("done", "look", "read", "expect",
                                                           "help", "fail") for line in ran)
