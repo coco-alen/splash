@@ -699,6 +699,12 @@ class LineAgent(PlanAgent):
                           'label instead, type "Find" "old" and type "Replace" "new" (key '
                           "cmd+alt+f shows them), then press \"All\"")
             return ("look", "")  # the refusal says what to do: no thinking turn for it
+        if command == "type" and len(args) == 1 and front == "TextEdit" and previous and \
+                previous[0] == "type" and len(previous[1]) == 1 and self._find_bar_up():
+            report.append(f"{line.strip()} -> refused: it would go into the same field as the "
+                          'line before: name the field, type "Replace" "new words" (and '
+                          'type "Find" "old words")')
+            return ("look", "")
         if command == "key" and front == "TextEdit" and before and before[0] == "type" and \
                 before[1] and not before[1][-1].endswith(("\\n", "\n")) and \
                 " ".join(args).lower().replace(" ", "") in ("cmd+b", "cmd+i", "cmd+u"):
