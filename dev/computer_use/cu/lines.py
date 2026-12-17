@@ -212,7 +212,10 @@ class LineAgent(PlanAgent):
         counts["frames"] += 1
         self.acted = None
         self._front, self._last = frontmost()[0], None  # (when, command) of the last action, which may not have settled
-        for turn in range(1, self.max_turns + 1):
+        nudges = 0  # replies with no command line, asked again without using a turn
+        for turn in range(1, self.max_turns + 5):
+            if turn - nudges > self.max_turns:
+                break
             start_thumb = thumbnail(stream.latest)
             pending, ran, report, ending = [""], [], [], None
             first_line_at = None
@@ -260,6 +263,17 @@ class LineAgent(PlanAgent):
                 status = "interrupted"
             if status:
                 break
+            if not ran and ending is None and not thought and nudges < 4:
+                # Words instead of commands (Qwen4 at times narrates every other turn): ask
+                # again at once; nothing ran, so the screen it saw is still the screen.
+                nudges += 1
+                counts["no_command"] = nudges
+                session.append([
+                    {"role": "assistant", "content": MARKER.split(content)[0].strip() or "-"},
+                    {"role": "user", "content": "Write command lines only, one per line, no "
+                     "other text."}], prefill=True)
+                gap = 0.0
+                continue
             follow = []
             kind = ending[0] if ending else "continue"
             # A loop: exactly the lines of a recent turn (calc_to_file went round four turns
@@ -303,7 +317,7 @@ class LineAgent(PlanAgent):
             if report:
                 follow.insert(0, "What ran:\n" + "\n".join(report))
             asked = kind == "help"
-            halfway = turn == self.max_turns // 2  # half the turns gone without finishing
+            halfway = turn - nudges == self.max_turns // 2  # half the turns gone without finishing
             if (asked or broken >= 3 or rejections >= 2 or (failed and thought) or halfway) and \
                     self.expert is not None and self.expert.available():
                 reason = ending[1] if asked else (

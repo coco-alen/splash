@@ -554,7 +554,7 @@ def j_bold_rtf(_):
 
 def j_backup(_):
     copy, original = SANDBOX / "inbox" / "notes-backup.txt", SANDBOX / "notes.txt"
-    ok = copy.exists() and original.exists() and copy.read_text() == NOTES
+    ok = copy.exists() and original.exists() and copy.read_bytes() == NOTES.encode()
     return ok, f"inbox/ {visible(SANDBOX / 'inbox')}, notes.txt kept={original.exists()}"
 
 
