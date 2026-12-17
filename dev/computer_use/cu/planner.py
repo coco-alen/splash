@@ -177,6 +177,8 @@ class PlanAgent:
             element = find(self.table, target)
             if element is not None or time.monotonic() >= end:
                 return element
+            if self.stream is not None and self.stream.still_for() >= 0.4:
+                return None  # a still screen will not grow the element: look for it instead
             time.sleep(0.3)
 
     def _point(self, step, first: bool):
@@ -270,7 +272,8 @@ class PlanAgent:
              "element's center, coordinate [x, y], each from 0 to 1000, relative to the "
              "image. If it is not on the screenshot, answer with action wait."},
             {"role": "user", "content": [{"type": "text", "text": f"Find: {target}"},
-                                         image_part(shot)]}], [tool()], max_tokens=300)
+                                         image_part(shot)]}], [tool()], max_tokens=300,
+            reasoning="none")  # a point, not a plan: no thinking
         self.locates += 1
         action = reply.action or {}
         if action.get("action") != "left_click" or not action.get("coordinate"):
