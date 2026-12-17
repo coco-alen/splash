@@ -132,7 +132,7 @@ How to work:
         (EXPERT_TIP if expert else "")
 
 
-VERIFY_PROMPT = """You check whether a computer-use agent finished a task on a macOS desktop. You get the task, the agent's actions and the screen now. Answer complete false only when the screen or the actions show that some part of the task is not done or done wrong (a wrong value or name, an unsaved document, a step never taken). What the screen cannot show, such as the folder a file was saved in when the actions show it was chosen, counts as done. Judge the window of the file or document the task names (its title, its saved path); other windows left open, such as untitled drafts from earlier attempts, do not count against it. Answer with only a JSON object: {"complete": true or false, "missing": "what is not done yet, or empty"}."""
+VERIFY_PROMPT = """You check whether a computer-use agent finished a task on a macOS desktop. You get the task, the agent's actions and the screen now. Answer complete false only when the screen or the actions show that some part of the task is not done or done wrong (a wrong value or name, an unsaved document, a step never taken). What the screen cannot show, such as the folder a file was saved in when the actions show it was chosen, counts as done. Judge the outcome, never the method: a keyboard shortcut counts as the menu command it stands for (in Preview cmd+l rotates left), so do not reject because an action was done another way than you expected. Judge the window of the file or document the task names (its title, its saved path); other windows left open, such as untitled drafts from earlier attempts, do not count against it. Answer with only a JSON object: {"complete": true or false, "missing": "what is not done yet, or empty"}."""
 
 
 _SCREEN = None
