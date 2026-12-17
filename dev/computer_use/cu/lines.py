@@ -306,9 +306,14 @@ class LineAgent(PlanAgent):
         typing_into = frontmost()[0] if command == "type" else ""
         # read in another app than the one typed into, and no other app's document opened
         # since (budget.csv opened in Numbers after a read of the Finder folder)
+        # The read checks are for figures and names copied out of files the task names
+        # (budget.csv's amounts, the CSV files' sizes), not for arithmetic of its own
+        # ("a 15% tip on 86.40": 0.15 is no figure off the screen).
+        from_files = command == "type" and bool(re.search(r"\b[\w-]+\.[A-Za-z][A-Za-z0-9]{1,4}\b",
+                                                         self._instruction))
         read_elsewhere = command == "type" and self._read_done and \
             bool(self._read_apps - {typing_into}) and not (self._unread - {typing_into})
-        if command == "type" and not read_elsewhere and args and \
+        if from_files and not read_elsewhere and args and \
                 args[-1].strip().lower() not in self._instruction.lower() and \
                 not args[-1].strip().startswith(("/", "~")) and re.search(
                 r"\b(largest|smallest|biggest|newest|oldest|most|least|total|sum|add them|"
@@ -316,7 +321,7 @@ class LineAgent(PlanAgent):
             raise Steer("this task's answer depends on what the screen shows: bring the "
                         "document or folder it comes from to the front and end a turn with "
                         "read, then type")
-        if command == "type" and not read_elsewhere:
+        if from_files and not read_elsewhere:
             # Figures copied from a 0.6 frame get misread (158.75 as 150.75, v12l): a figure
             # that is not in the task must have been read in full detail first.
             figures = [f for f in re.findall(r"\d[\d.,]*\d", args[-1] if args else "")
