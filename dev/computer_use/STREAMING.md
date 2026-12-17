@@ -243,6 +243,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v13e | steering refusals end the turn without a thinking turn; a read before typing in largest/total/count tasks | 14/15 | 6.8 min (2.37 s a turn) |
 | v13f | of elements with the same label, the text field is clicked (TextEdit's Replace field) | 15/15 | 5.9 min (median task 18 s, 2.19 s a turn) |
 | v13g | a loop by shape needs three turns of it (thinking turns 14, from 23-31) | 15/15 | 5.2 min (144 turns, 2.17 s a turn) |
+| v13h | a settle counts stillness from the last change | 12/15 | 7.0 min (2.19 s a turn; the Mac locked itself during the last task) |
 
 Asking for more lines a turn did what it asked (turns of four or more actions went from
 18 to 49) and cost accuracy: blind runs through Finder's paste and rename dialogs failed
