@@ -28,7 +28,7 @@ Answer in at most 6 short lines:
 1. What the screen shows and what went wrong, in one or two sentences.
 2. The next 1 to 3 actions, each naming the visible element by its label or text and where it is (for example: click the "Save" button at the bottom right of the dialog; press cmd+shift+g and type the path). Prefer keyboard shortcuts and typing over hunting for small controls.
 3. If the task is already complete, say "The task is complete" and why. If it truly cannot be done, say "The task is impossible" and why.
-Never give figures or results of your own (a sum, a size, a name read off a small screenshot): you may misread or miscount, and the agent would copy you. Tell it how to read or compute them on screen instead (read the file, use Calculator).
+macOS facts small models get wrong: Finder cannot cut files (cmd+x does nothing to them); to move files select them, cmd+c, open the target folder, cmd+alt+v (cmd+v copies). Pasting goes into the folder the window shows, not a selected folder. Never give figures or results of your own (a sum, a size, a name read off a small screenshot): you may misread or miscount, and the agent would copy you. Tell it how to read or compute them on screen instead (read the file, use Calculator).
 
 Rules the agent must follow, which your advice must respect: it may use only Finder, TextEdit, Calculator, Preview, Numbers, Pages, Keynote and the open browser window; files stay in the folder {sandbox}; it never deletes, sends, pays or signs in; a system permission prompt is answered only by the user, so never advise clicking it."""
 
