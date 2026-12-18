@@ -423,6 +423,20 @@ class LineAgent(PlanAgent):
                                                          self._instruction))
         read_elsewhere = command == "type" and self._read_done and \
             bool(self._read_apps - {typing_into}) and not (self._unread - {typing_into})
+        if from_files and not read_elsewhere and args:
+            # Figures Calculator or an open document holds exactly need no read: they are
+            # copied, not read off a picture (budget_sum's total was refused four times,
+            # since the CSV was read in TextEdit and the total typed in TextEdit, v15e).
+            typed_figures = [f for f in re.findall(r"\d[\d.,]*\d", args[-1])
+                             if sum(c.isdigit() for c in f) >= 3]
+            if typed_figures:
+                try:
+                    sources = ("TextEdit", "Numbers", "Preview", "Pages") + \
+                        (() if typing_into == "Calculator" else ("Calculator",))
+                    exact = {_figure(f) for f in document_figures(sources)}
+                except Exception:
+                    exact = set()
+                read_elsewhere = all(_figure(f) in exact for f in typed_figures)
         if from_files and not read_elsewhere and args and \
                 args[-1].strip().lower() not in self._instruction.lower() and \
                 not args[-1].strip().startswith(("/", "~")) and re.search(
@@ -436,15 +450,6 @@ class LineAgent(PlanAgent):
             # that is not in the task must have been read in full detail first.
             figures = [f for f in re.findall(r"\d[\d.,]*\d", args[-1] if args else "")
                        if sum(c.isdigit() for c in f) >= 3 and f not in self._instruction]
-            if figures and typing_into != "Calculator":
-                # A figure the apps hold exactly (Calculator's display, a document's text) is
-                # no misreading: calc_to_file typed 7006652 right and was sent to read it.
-                try:
-                    exact = {_figure(f) for f in document_figures(
-                        ("Calculator", "TextEdit", "Numbers", "Preview", "Pages"))}
-                except Exception:
-                    exact = set()
-                figures = [f for f in figures if _figure(f) not in exact]
             if figures:
                 raise Steer(f"you are typing figures from the screen ({figures[0]}): bring the "
                             "document they come from to the front and end a turn with read, "
