@@ -108,6 +108,24 @@ limit stops the engine ("length-finished DoneEvent has 183 tokens; expected the 
 final dot txt" spoke 13-20 s of nonsense; spoken text now names files as "draft text file"
 (and a path by its last name), which takes 4.6 s.
 
+## The voice (2026-12-18, after the first listen)
+
+Heard: many breaths, a timbre that changed from sentence to sentence, too slow. Now:
+
+- **One voice.** Every sentence continues one reference sentence, spoken once at start
+  (`reference_speech_id`), with temperature 0.3, a fixed seed and the style "Calm,
+  steady and even." The reference is checked for a normal length and made again with
+  another seed if it runs away (one did: 34 s for a 5 s sentence). Pitch spread across six
+  sentences 37 Hz before, about 12 Hz after; loudness spread 0.36 before, 0.06 after.
+- **No breaths.** A gate fades out 20 ms frames well under the voice's level that are
+  noisy and unpitched, and the silence before the first word is not played. Breath-like
+  gaps in six sentences: 13 before, 0 after.
+- **1.8x speed, pitch kept** (`--speech-speed`, the user's choice): WSOLA time
+  compression on the stream. 2.4 words a second before, 4.3-5.5 after; first sound 0.1 s
+  after the request.
+- Tried and not taken: the 1.7B CustomVoice model (pitch spread 56-65 Hz, slower to make);
+  a "speak quickly" style (raised Ryan's pitch to about 220 Hz).
+
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 
 Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for

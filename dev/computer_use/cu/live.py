@@ -224,6 +224,9 @@ def main(argv=None):
                    "(default: detected)")
     p.add_argument("--voice", default="ryan", help="the speaker (default %(default)s; "
                    "aiden, dylan, eric, ono_anna, ryan, serena, sohee, uncle_fu, vivian)")
+    p.add_argument("--speech-speed", type=float, default=1.8,
+                   help="how much faster than the model speaks the voice plays, pitch kept "
+                        "(default 1.8)")
     p.add_argument("--omni", metavar="PATH", help="the splash-omni command, if not on PATH")
     p.add_argument("--asr-port", type=int, default=8178)
     p.add_argument("--tts-port", type=int, default=8179)
@@ -277,7 +280,7 @@ def main(argv=None):
         from .voice import Ears, Mouth, ensure_speech
         ensure_speech(args.asr_port, None if args.quiet else args.tts_port, args.omni)
         if not args.quiet:
-            mouth = Mouth(args.tts_port, args.voice, args.language)
+            mouth = Mouth(args.tts_port, args.voice, args.language, speed=args.speech_speed)
             agent.say = mouth.say
     live = Live(agent, run, g.anywhere, say=mouth.say if mouth else None)
     if voice:

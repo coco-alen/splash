@@ -132,10 +132,134 @@ def speakable(text: str) -> str:
     return " ".join(text.split())
 
 
+class Stretch:
+    """Pitch-kept time compression of a 24 kHz stream (WSOLA): `speed` 1.8 plays a sentence in
+    1/1.8 of its time with the same voice, not a higher one. Feed int16 bytes, get int16
+    bytes back as soon as they are final; `end()` flushes the tail."""
+
+    def __init__(self, speed: float = 1.8, rate: int = 24000):
+        import numpy
+        self.np, self.speed = numpy, speed
+        self.n = int(rate * 0.04)  # 40 ms frames
+        self.hs = self.n // 2  # synthesis hop: Hann windows at half overlap sum to one
+        self.ha = int(round(self.hs * speed))  # analysis hop
+        self.delta = int(rate * 0.012)  # how far a frame may shift to match the last one
+        self.window = numpy.hanning(self.n + 2)[1:-1].astype(numpy.float32)
+        self.x = numpy.zeros(0, numpy.float32)  # input not yet used up
+        self.x0 = 0  # absolute index of self.x[0]
+        self.k = 0  # next output frame
+        self.prev = None  # absolute start of the frame taken last
+        self.y = numpy.zeros(self.n, numpy.float32)  # output being overlapped
+
+    def _frames(self, final: bool):
+        np, out = self.np, []
+        while True:
+            ideal = self.k * self.ha
+            if ideal + self.n + self.delta > self.x0 + len(self.x):
+                if not final or ideal >= self.x0 + len(self.x):
+                    break
+            if self.prev is None:
+                pos = ideal
+            else:  # the frame that best continues the last one, near where it should be
+                natural = self.prev + self.hs
+                lo = max(ideal - self.delta, self.x0)
+                hi = min(ideal + self.delta, self.x0 + len(self.x) - self.n)
+                target = self._seg(natural)
+                if hi <= lo or target is None:
+                    pos = max(min(ideal, self.x0 + len(self.x) - self.n), self.x0)
+                else:
+                    region = self.x[lo - self.x0: hi - self.x0 + self.n]
+                    scores = np.correlate(region, target, "valid")
+                    pos = lo + int(np.argmax(scores))
+            seg = self._seg(pos)
+            if seg is None:
+                break
+            self.y[: self.n] += seg * self.window
+            out.append(self.y[: self.hs].copy())
+            self.y = np.concatenate([self.y[self.hs:], np.zeros(self.hs, np.float32)])
+            self.prev, self.k = pos, self.k + 1
+            keep = min(self.k * self.ha, self.prev + self.hs) - self.delta - self.x0
+            if keep > 0:  # input no later frame can reach
+                self.x, self.x0 = self.x[keep:], self.x0 + keep
+        return out
+
+    def _seg(self, start: int):
+        i = start - self.x0
+        if i < 0 or i + self.n > len(self.x):
+            if i < 0 or i >= len(self.x):
+                return None
+            part = self.x[i:]
+            return self.np.concatenate([part, self.np.zeros(self.n - len(part), self.np.float32)])
+        return self.x[i:i + self.n]
+
+    def feed(self, pcm: bytes) -> bytes:
+        np = self.np
+        self.x = np.concatenate([self.x, np.frombuffer(pcm, np.int16).astype(np.float32)])
+        frames = self._frames(final=False)
+        return self._pack(frames)
+
+    def end(self) -> bytes:
+        frames = self._frames(final=True)
+        return self._pack(frames + [self.y[: self.hs]])
+
+    def _pack(self, frames) -> bytes:
+        if not frames:
+            return b""
+        y = self.np.concatenate(frames)
+        return self.np.clip(y, -32768, 32767).astype(self.np.int16).tobytes()
+
+
+class BreathGate:
+    """Quiets breaths between words: 20 ms frames that are well under the voice's level and
+    noisy (many zero crossings, no pitch) are faded out. `level` is the voice's loudness,
+    known from the reference sentence; it is learned from the speech if not given."""
+
+    def __init__(self, level: float | None = None, rate: int = 24000):
+        import numpy
+        self.np, self.hop, self.level = numpy, rate // 50, level
+        self.gain = 1.0
+        self.rest = b""
+
+    def __call__(self, pcm: bytes) -> bytes:
+        np = self.np
+        pcm, n = self.rest + pcm, len(self.rest + pcm) // (2 * self.hop) * 2 * self.hop
+        self.rest = pcm[n:]
+        if not n:
+            return b""
+        x = np.frombuffer(pcm[:n], np.int16).astype(np.float32).reshape(-1, self.hop)
+        rms = np.sqrt((x * x).mean(1)) + 1e-6
+        loud = float(np.percentile(rms, 90))
+        self.level = max(self.level or 0.0, loud) if self.level is None or loud > self.level \
+            else self.level
+        zc = (np.abs(np.diff(np.sign(x), axis=1)) > 0).mean(1)
+        out = np.empty_like(x)
+        for i in range(len(x)):
+            breath = rms[i] < 0.25 * self.level and zc[i] > 0.12
+            quiet = rms[i] < 0.03 * self.level
+            want = 0.0 if (breath or quiet) else 1.0
+            ramp = np.linspace(self.gain, want, self.hop, dtype=np.float32)  # no clicks
+            out[i] = x[i] * ramp
+            self.gain = want
+        return np.clip(out, -32768, 32767).astype(np.int16).tobytes()
+
+    def flush(self) -> bytes:
+        rest, self.rest = self.rest, b""
+        return rest
+
+
 class Mouth:
-    def __init__(self, port: int, voice: str = "ryan", language: str | None = None, log=print):
+    """One steady voice, quick: every sentence continues one reference sentence (same timbre,
+    loudness and pace; separate requests otherwise each pick their own), sampled cool with a
+    fixed seed, breaths gated out, and played `speed` times faster with the pitch kept."""
+
+    REFERENCE = ("Okay. I will open the app, make the change you asked for, save the file, "
+                 "and tell you when it is done.")
+    STYLE = "Calm, steady and even."
+
+    def __init__(self, port: int, voice: str = "ryan", language: str | None = None, log=print,
+                 speed: float = 1.8):
         import sounddevice as sd
-        self.sd, self.port, self.voice, self.log = sd, port, voice, log
+        self.sd, self.port, self.voice, self.log, self.speed = sd, port, voice, log, speed
         names = {"en": "english", "zh": "chinese", "de": "german", "it": "italian",
                  "pt": "portuguese", "es": "spanish", "ja": "japanese", "ko": "korean",
                  "fr": "french", "ru": "russian"}
@@ -143,10 +267,39 @@ class Mouth:
         self.speaking = threading.Event()
         self._next: queue.Queue = queue.Queue()
         self._cut = threading.Event()
+        self.reference, self.level = None, None
         device = sd.query_devices(kind="output")
         # the Mac's own speakers reach its microphone; headphones do not
         self.open_air = "speaker" in str(device.get("name", "")).lower()
         threading.Thread(target=self._run, daemon=True).start()
+
+    def _body(self, text: str, seed: int = 7, reference: str | None = None) -> bytes:
+        return json.dumps({"model": TTS_MODEL, "input": text, "voice": self.voice,
+                           "response_format": "pcm", "temperature": 0.3, "seed": seed,
+                           "instructions": self.STYLE, "stream": True,
+                           **({"reference_speech_id": reference} if reference else {}),
+                           **({"language": self.language} if self.language else {})}).encode()
+
+    def _make_reference(self) -> None:
+        """Speak the reference sentence (not played) until one comes out of normal length:
+        a run-away sample (34 s for a 5 s sentence) would make every continuation bad."""
+        import numpy
+        words = len(self.REFERENCE.split())
+        for seed in (7, 11, 23, 42, 99):
+            request = urllib.request.Request(
+                f"http://127.0.0.1:{self.port}/v1/audio/speech", self._body(self.REFERENCE, seed),
+                {"Content-Type": "application/json"})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                speech_id = response.headers.get("X-Splash-Speech-Id")
+                pcm = response.read()
+            x = numpy.frombuffer(pcm[:len(pcm) // 2 * 2], numpy.int16).astype(numpy.float32)
+            seconds = len(x) / 24000
+            if speech_id and words / 4.5 <= seconds <= words / 1.6:
+                frames = x[:len(x) // 480 * 480].reshape(-1, 480)
+                self.level = float(numpy.percentile(numpy.sqrt((frames ** 2).mean(1)), 90))
+                self.reference = speech_id
+                return
+        self.reference = None  # no good reference: sentences are spoken on their own
 
     def say(self, text: str, kind: str = "say") -> None:
         """Speak `text` soon. A sentence still waiting is replaced, unless it is a task's
@@ -175,22 +328,36 @@ class Mouth:
             pass
 
     def _run(self):
+        try:
+            self._make_reference()  # once, before the first sentence (about 0.5 s)
+        except Exception as error:
+            self.log(f"  voice: no reference sentence ({error}); each sentence on its own")
         while True:
             text, _ = self._next.get()
             self._cut.clear()
             try:
                 self._speak(text)
+            except urllib.error.HTTPError as error:
+                if error.code == 404 and self.reference:  # the server let the reference go
+                    self._make_reference()
+                    try:
+                        self._speak(text)
+                    except Exception as again:
+                        self.log(f"  voice: {again}")
+                else:
+                    self.log(f"  voice: {error}")
             except Exception as error:  # a sentence lost is not the task lost
                 self.log(f"  voice: {error}")
             finally:
                 self.speaking.clear()
 
     def _speak(self, text: str) -> None:
-        body = json.dumps({"model": TTS_MODEL, "input": text, "voice": self.voice,
-                           "stream": True, "response_format": "pcm",
-                           **({"language": self.language} if self.language else {})}).encode()
+        import numpy
+        body = self._body(text, reference=self.reference)
         request = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/audio/speech", body,
                                          {"Content-Type": "application/json"})
+        gate, stretch = BreathGate(self.level), Stretch(self.speed)
+        started = False
         self.speaking.set()
         with urllib.request.urlopen(request, timeout=60) as response, \
                 self.sd.RawOutputStream(samplerate=24000, channels=1, dtype="int16") as out:
@@ -201,8 +368,16 @@ class Mouth:
                     break
                 chunk = odd + chunk
                 odd = chunk[len(chunk) - len(chunk) % 2:]
-                out.write(chunk[:len(chunk) - len(odd)])
+                played = stretch.feed(gate(chunk[:len(chunk) - len(odd)]))
+                if not started and played:  # the silence before the first word is not played
+                    samples = numpy.frombuffer(played, numpy.int16)
+                    sound = numpy.flatnonzero(numpy.abs(samples) > 64)
+                    played = samples[sound[0]:].tobytes() if len(sound) else b""
+                    started = bool(played)
+                if played:
+                    out.write(played)
             if not self._cut.is_set():
+                out.write(stretch.feed(gate.flush()) + stretch.end())
                 time.sleep(0.15)  # the device's own buffer
 
 
