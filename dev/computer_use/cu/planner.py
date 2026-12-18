@@ -94,12 +94,18 @@ def _norm(text) -> str:
 FILE_ROLES = {"AXTextField", "AXCell", "AXRow", "AXImage", "AXStaticText"}
 
 
+SYMBOLS = {"×": "multiply", "*": "multiply", "÷": "divide", "/": "divide",
+           "+": "add", "−": "subtract", "-": "subtract", "=": "equals", ".": "point",
+           "%": "percent", "±": "change sign", "+/-": "change sign"}
+
+
 def find(table: Table, target: str, roles=None):
     """The listed element whose label (or value) best matches `target`, or None; among
     `roles` only, when given."""
     want = _norm(target)
     if not want:
         return None
+    want = SYMBOLS.get(want, want)  # Calculator names its keys in words: × is Multiply
     best, best_score = None, 0.0
     for e in table.elements:
         if roles is not None and e.role not in roles:
