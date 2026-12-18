@@ -271,6 +271,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v15b | reads carry exact text (a Finder folder's sizes from disk, a document's text); the end check gets the document's text; figures Calculator or a document holds exactly pass the read check | 15/15 | 4.3 min (median task 13 s), the fastest full run so far; 2 consults (8 in v15a); largest_csv 70 s to 16 s, calc_to_file 50 to 24, budget_sum 60 to 38 |
 | v15c | a type line keeps its line breaks until the closing quote | 14/15 | 5.9 min (median task 19 s): textedit_bold made both lines bold (the model's own key order); budget_sum 88 s reading Numbers' table five times (no text area: nothing exact went with the read); the same code ran 4.3 min in v15b, so runs vary by 1.5 min |
 | v15d | a read in Numbers or Preview gets the document's figures | 15/15 | 4.8 min (median task 13 s), 3 consults; budget_sum still 73 s and largest_csv 45 s, both sent to read what they had typed right |
+| v15e | a source's exact contents go in with the frame that first shows it, as a read | 14/15 | 7.6 min, 9 consults: largest_csv 14 s (45 in v15d), calc_to_file 19 s; budget_sum failed (CSV opened in TextEdit, its right total refused four times by the read check), finder_sort_pngs 78 s and finder_backup 32 steps (the model's own Finder confusion) |
 
 What v13 changed, and why it was faster:
 
