@@ -268,6 +268,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v14d | Calculator's Delete allowed; read checks only for tasks that name a file | 13/15 | 7.1 min (median task 20 s): textedit_replace typed both words into Find with enter between; budget_sum typed 1858 for 1850 after a read |
 | v14e | the Find bar guard past enter; open takes a file path; Calculator figures checked against the document | 5/5, then stopped (the plan changed: LIVE.md) | finder_rename 10 turns (a file clicked twice opened it), finder_sort_pngs 29 (cmd+down opened the PNGs); both fixed after |
 | v15a | after the live-mode refactor (open/task), the later Finder guards, and consults with three frames on a thread | 15/15 | 5.9 min (median task 13 s); four tasks took 50-70 s and 30 turns each (textedit_replace, calc_to_file, largest_csv, budget_sum), 8 consults in all |
+| v15b | reads carry exact text (a Finder folder's sizes from disk, a document's text); the end check gets the document's text; figures Calculator or a document holds exactly pass the read check | 15/15 | 4.3 min (median task 13 s), the fastest full run so far; 2 consults (8 in v15a); largest_csv 70 s to 16 s, calc_to_file 50 to 24, budget_sum 60 to 38 |
 
 What v13 changed, and why it was faster:
 
