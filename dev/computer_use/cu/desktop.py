@@ -836,12 +836,44 @@ def front_document_text(limit: int = 2000) -> str:
         if _attr(element, "AXRole") == "AXTextArea":
             value = _attr(element, "AXValue")
             if isinstance(value, str) and value.strip():
-                text = value if len(value) <= limit else value[:limit] + " [...]"
+                text = _styled(element, value, limit) or value
+                text = text if len(text) <= limit else text[:limit] + " [...]"
+                styled = text.rstrip(" [...]") != value[:limit]
                 return (f"\nThe front window's document text, read from {name} itself (exact: "
-                        f"trust it over the screenshot for spelling):\n\"\"\"\n{text}\n\"\"\"")
+                        "trust it over the screenshot for spelling"
+                        + (", and for style: **bold**, _italic_" if styled else "") + "):\n\"\"\"\n{text}\n\"\"\"")
             continue
         queue.extend(_attr(element, "AXChildren") or [])
     return ""
+
+
+def _styled(element, value: str, limit: int) -> str:
+    """`value` with its bold runs as **...** and italic runs as _..._, from the text area's
+    fonts (a bold check misjudged from a screenshot, textedit_bold v15g). "" if unstyled."""
+    import ApplicationServices as AX
+    try:
+        span = AX.AXValueCreate(AX.kAXValueCFRangeType, (0, min(len(value), limit)))
+        err, styled = AX.AXUIElementCopyParameterizedAttributeValue(
+            element, "AXAttributedStringForRange", span, None)
+        if err != 0 or styled is None:
+            return ""
+        out, i, plain = [], 0, str(styled.string())
+        any_style = False
+        while i < styled.length():
+            attrs, run = styled.attributesAtIndex_effectiveRange_(i, None)
+            piece = plain[run.location:run.location + run.length]
+            font = str((attrs.get("AXFont") or {}).get("AXFontName", "")).lower()
+            for mark, word in (("**", "bold"), ("_", "italic")):
+                if word in font or (word == "italic" and "oblique" in font):
+                    any_style = True
+                    # marks go around each line's words, not across line breaks
+                    piece = "\n".join(f"{mark}{part}{mark}" if part.strip() else part
+                                       for part in piece.split("\n"))
+            out.append(piece)
+            i = run.location + max(run.length, 1)
+        return "".join(out) if any_style else ""
+    except Exception:
+        return ""
 
 
 def _installed_app(name: str) -> str | None:
