@@ -591,6 +591,7 @@ class LineAgent(PlanAgent):
         self._front, self._last = frontmost()[0], None  # (when, command) of the last action, which may not have settled
         recent = collections.deque(maxlen=2)  # (frame, windows) the last turns began from
         asking = None  # a consult of the large model not yet answered
+        loop_checks = 0  # end checks run because the agent went round in circles
         nudges = 0  # replies with no command line, asked again without using a turn
         steer_free = 0  # turns ended by a steering refusal, not counted either (up to 5)
         for turn in range(1, self.max_turns + 10):  # + the turns not counted (nudges, steers)
@@ -729,6 +730,22 @@ class LineAgent(PlanAgent):
                 broken += 1
             else:
                 broken = 0
+            if looped and self.verify_end and loop_checks < 2:
+                # Going round in circles often means the task is done and the agent does not
+                # see it (finder_backup was done at turn 2 and ran to 74 s, v15f): the end
+                # check looks, as it would at a done.
+                loop_checks += 1
+                self._settle()
+                complete, missing, verdict = self.actor.check(instruction, history,
+                                                              stream.latest, scale=0.6)
+                record({"step": f"check{turn:02d}", "seconds": verdict.get("seconds", 0),
+                        "verify": verdict, "action": {"check": complete, "on": "loop"},
+                        "result": "complete" if complete else f"not complete: {missing}"},
+                       stream.latest, None)
+                if complete:
+                    counts["done_by_loop_check"] = 1
+                    status = "success"
+                    break
             if looped:
                 follow.append("You wrote the same lines as before and they did not get the task "
                               "done. Stop and think about why, then do it another way.")
