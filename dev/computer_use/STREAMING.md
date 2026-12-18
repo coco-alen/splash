@@ -275,6 +275,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v15f | figures an app holds exactly satisfy the read checks (Calculator's input too) | 15/15 | 5.0 min (median task 14 s), 2 consults; budget_sum 55 s with no read refusal (it waited on Numbers' CSV import), finder_backup 74 s |
 | v15g | a loop runs the end check (at most twice a task) | 14/15 | 4.2 min (median task 14 s), 2 consults; the loop check ended preview_export_jpeg (12 s) and textedit_bold, which it wrongly judged complete (bold read off the screenshot) |
 | v15h | document text marks bold and italic (from the fonts, through Accessibility) | 14/15 | 5.2 min, textedit_bold right; budget_sum failed at 99 s: Numbers had 74 restored "budget N" windows from earlier runs (force-quit leaves imports to be restored), and it gives Accessibility no cells, so no figures went with its reads |
+| v15i | task apps' windows closed before the quit; named text files read from disk as exact sources | 15/15 | 5.6 min (median task 18 s), 1 consult; budget_sum 45 s with no refusal; textedit_plain 40 s and calc_to_file 31 s lost turns in TextEdit's Save dialog |
 
 What v13 changed, and why it was faster:
 
