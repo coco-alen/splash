@@ -139,6 +139,8 @@ class Live:
         self.last = None  # (request, status, answer) of the last one finished
         self.revising = None  # the request a new utterance interrupted
         self.said: list[tuple[str, str]] = []  # (words, how it went), the conversation
+        self.heard_as: list[tuple[str, str]] = []  # (as understood, transcript)
+        self._hearing = (0.0, "")
         self.spec = None  # words a task was started on at a pause, not final yet
         self.piece = None  # (words, when they ended) of the last utterance, for stitching
         self.discard = False  # the running task began on half a sentence: drop it
@@ -208,6 +210,24 @@ class Live:
                 self.log("  (nothing is running)")
             return
         self.commands.put((text, False))
+
+    def hearing(self) -> str:
+        """What the recognizer is to lean toward: the apps running, the window in front
+        and the last requests as they were understood. It stays on this Mac."""
+        now = time.monotonic()
+        if now - self._hearing[0] > 2.0:
+            import AppKit
+            apps = sorted({a.localizedName() for a in AppKit.NSWorkspace.sharedWorkspace()
+                           .runningApplications() if a.activationPolicy() == 0}
+                          | {"Safari", "Finder", "Calculator", "TextEdit"})
+            front = guard.frontmost()[0]
+            self._hearing = (now, "Spoken commands to an assistant that operates a Mac, in "
+                             "English or Chinese. Apps: " + ", ".join(apps[:25]) + ". In "
+                             f"front: {front}. Typical words: open, the browser, search "
+                             "for, click, type, scroll down, go back, new tab, close, "
+                             "window, Google, stop.")
+        before = "; ".join(w for w, _ in self.heard_as[-3:])
+        return self._hearing[1] + (f" Said before: {before}." if before else "")
 
     # --- the session ---------------------------------------------------------------
 
@@ -288,6 +308,7 @@ class Live:
         meant = heard[0] if heard and not same_words(heard[0], text) else None
         self.notes.append(f'- "{meant or text}": {status}' + (f" ({answer})" if answer else ""))
         self.last = (meant or text, status, answer)
+        self.heard_as.append((meant or text, text))
         self.said = (self.said + [(text, (f'understood as "{meant}"; ' if meant else "") +
                                    {"success": "done", "stopped": "stopped by the user"}
                                    .get(status, status) + (f": {answer}" if answer else ""))]
@@ -406,6 +427,8 @@ def main(argv=None):
     p.add_argument("--push-to-talk", action="store_true",
                    help="listen only while the right Option key is held, and act the moment "
                         "it is let go: no silence to wait out, nothing heard by accident")
+    p.add_argument("--keep-audio", action="store_true",
+                   help="keep each utterance's audio in the run folder (to compare recognizers)")
     p.add_argument("--omni", metavar="PATH", help="the splash-omni command, if not on PATH")
     p.add_argument("--asr-port", type=int, default=8178)
     p.add_argument("--tts-port", type=int, default=8179)
@@ -488,9 +511,14 @@ def main(argv=None):
             if live.spec is None:  # an early start still waits for its final words
                 agent.hold.clear()
 
+        keep = None
+        if args.keep_audio:  # the user's voice: kept only when asked, only in the run folder
+            keep = run.dir / "audio"
+            keep.mkdir(exist_ok=True)
         ears = Ears(args.asr_port, heard, started=speaking, ended=ended, mouth=mouth,
                     language=args.language, partial=partial, maybe=live.maybe,
-                    talk_key=61 if args.push_to_talk else None).start()  # 61: right Option
+                    talk_key=61 if args.push_to_talk else None, context=live.hearing,
+                    keep=keep).start()  # 61: right Option
         print(("Hold the right Option key and speak; let go when done. "
                if args.push_to_talk else "Listening: say a task. ") + "\"Stop\" stops one. "
               + ("" if mouth is None or not mouth.open_air else
