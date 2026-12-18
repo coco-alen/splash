@@ -269,6 +269,7 @@ def main(argv=None):
     g.anywhere = not args.sandbox
     agent = LineAgent(client, g, expert=expert)
     agent.stop_on_touch = False
+    agent.conversational = True  # a remark gets a reply, not a task
     run = Run(client, "live", "norm1000", 1.0, "live")
     run.meta.update({"planning": True, "anywhere": g.anywhere, "allowed": sorted(guard.APPS), "all_apps": guard.APPS.everything})
     run._write_meta()
