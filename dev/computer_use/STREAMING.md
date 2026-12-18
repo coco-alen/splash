@@ -285,6 +285,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v15p | a folder path typed in a Save dialog without Go to Folder is refused | 15/15 | **3.5 min (median task 10 s)**, 2 consults: the fastest run; every task but budget_sum (65 s) under 15 s |
 | v15q | a CSV opened by path goes to TextEdit (exact text, no Numbers import) unless the task names Numbers | 15/15 | **3.1 min (median task 13 s), 0 consults**: the fastest run; budget_sum 17 s (65 in v15p); every task under 20 s |
 | v15r | after two one-line turns, ask for all sure lines in one reply | 15/15 | 5.7 min (median 12 s), 5 consults: finder_tag_red 74 s (the placeholder "click X Y" written as is, eight times, onto a Calendar window behind Finder), finder_backup 100 s (20 turns trying to remove a stray "notes 2.txt" it may not delete) |
+| v15s | the X Y placeholder refused; a stray file it may not delete does not count | 14/15 | 5.0 min (median 13 s), 1 consult: finder_tag_red 9 s and finder_backup back to normal; textedit_bold failed (cmd+b at one turn's end and the next's start: both lines bold). Found after: since v15h the document text read back as a literal "{text}" (an f-string broken by the bold change), so v15h-v15s ran without it |
 
 What v13 changed, and why it was faster:
 

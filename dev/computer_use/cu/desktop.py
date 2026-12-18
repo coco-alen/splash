@@ -876,7 +876,8 @@ def front_document_text(limit: int = 2000) -> str:
                 styled = text.rstrip(" [...]") != value[:limit]
                 return (f"\nThe front window's document text, read from {name} itself (exact: "
                         "trust it over the screenshot for spelling"
-                        + (", and for style: **bold**, _italic_" if styled else "") + "):\n\"\"\"\n{text}\n\"\"\"")
+                        + (", and for style: **bold**, _italic_" if styled else "")
+                        + f"):\n\"\"\"\n{text}\n\"\"\"")
             continue
         queue.extend(_attr(element, "AXChildren") or [])
     return ""

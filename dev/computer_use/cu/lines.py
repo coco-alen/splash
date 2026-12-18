@@ -822,6 +822,15 @@ class LineAgent(PlanAgent):
                               "done. Stop and think about why, then do it another way.")
             failed = (kind == "broke" and broken >= 2) or kind == "done" or looped
             think = failed and not thought  # one thinking turn first
+            if acted and re.search(r"\b(bold|italic)", instruction, re.I) and \
+                    frontmost()[0] in ("TextEdit", "Pages"):
+                # Bold is a toggle the screenshot hardly shows: the agent pressed cmd+b at the
+                # end of one turn and again at the start of the next, and saved both lines
+                # bold (textedit_bold, v15s). The text with its styles goes back each turn.
+                styled = front_document_text(600)
+                if styled and styled != getattr(self, "_styled_sent", ""):
+                    self._styled_sent = styled
+                    follow.append(styled.strip())
             single = single + 1 if len(ran) == 1 and kind == "continue" and acted else 0
             if single >= 2:
                 # One line a turn costs a screenshot and its read-in (about a second) for each
