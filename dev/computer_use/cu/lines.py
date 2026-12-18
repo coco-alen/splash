@@ -517,7 +517,17 @@ class LineAgent(PlanAgent):
                 raise Steer(f"the Save dialog is open and its name field takes the file's name, "
                             f"{wanted[-1]}, not the content: key escape, type the content "
                             f"into the document, then save as {wanted[-1]}")
-        if command == "type" and args and re.fullmatch(r"[^/\\\n]+\.txt", args[-1].strip()) \
+        if command == "type" and args and frontmost()[0] in ("TextEdit", "Preview", "Numbers",
+                                                              "Pages", "Keynote") and \
+                re.fullmatch(r"[~/][^\n]*/[^/\n]+\.[A-Za-z0-9]{1,5}", args[-1].strip()) and \
+                self._save_folder():
+            # "/" in a Save dialog's name field opens Go to Folder with the rest typed into
+            # it; the file then gets an odd name (textedit_plain saved Use.txt, v15m).
+            folder, name = args[-1].strip().rsplit("/", 1)
+            raise Steer(f"in the Save dialog type only the name; for the folder use Go to "
+                        f"Folder. Write: key cmd+shift+g / type \"{folder}\" / key enter / "
+                        f"type \"{name}\" / key enter")
+        if command == "type" and args and re.fullmatch(r"[^\\\n]+\.txt", args[-1].strip()) \
                 and frontmost()[0] == "TextEdit" and self._rich_text_save() and \
                 not self._make_plain_and_save():
             raise Steer("this Save dialog saves rich text (its format reads Rich Text "
