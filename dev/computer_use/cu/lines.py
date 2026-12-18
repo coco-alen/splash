@@ -326,7 +326,7 @@ class LineAgent(PlanAgent):
         # Frames at 0.6 of the screen's points (about 530 image tokens, 0.44 s to read in,
         # not 1,450 and 1.4 s): steps
         # name elements by label, and X Y stays on the 0-1000 grid.
-        cache = {}
+        cache = self._describe_cache = {}
 
         def describe():
             """The windows and the document's saved path, again only when a window opened,
@@ -338,6 +338,13 @@ class LineAgent(PlanAgent):
             if cache.get("key") != key:
                 cache["key"], cache["text"] = key, windows_text(self.guard) + \
                     _document_line(anywhere)
+                exact = self._source_text()
+                if exact and exact != cache.get("exact"):
+                    # Sent once, with the frame that first shows it: the exact contents
+                    # stand for a read (largest_csv and budget_sum were sent to read what
+                    # they had typed right, and wandered for 30-60 s, v15d).
+                    cache["exact"] = exact
+                    return cache["text"] + exact
             return cache["text"]
 
         stream = Streamer(session, describe, scale=self.frame_scale)
@@ -354,6 +361,7 @@ class LineAgent(PlanAgent):
         self._unread = set()
         self._copied_from = ""
         self._read_title = ""
+        getattr(self, "_describe_cache", {}).clear()  # this task's sources are sent anew
         self.interrupt.clear()
         if self.expert is not None:
             self.expert.calls = 0  # its consults are counted per task
@@ -838,6 +846,23 @@ class LineAgent(PlanAgent):
                 "answer": answer, "consults": consults, "frames": stream.frames_sent,
                 "prefill_seconds": round(stream.prefill_seconds, 1), "locates": self.locates,
                 "counts": {**counts, "locates": self.locates}}
+
+    def _source_text(self) -> str:
+        """The exact contents of a front Finder folder, table or PDF (where a task's figures
+        and names come from, not the document typed into), counted as a read of it."""
+        try:
+            owner = front_owner()
+            if owner not in ("Finder", "Numbers", "Preview") or \
+                    not getattr(self, "_instruction", ""):
+                return ""
+            exact = self._exact_text()
+            if exact:
+                self._read_done, self._read_title = True, front_title()
+                self._read_apps.add(owner)
+                self._unread = set()
+            return exact
+        except Exception:
+            return ""
 
     def _exact_text(self) -> str:
         """What the front window holds, as text: a Finder folder's files with their sizes, or
