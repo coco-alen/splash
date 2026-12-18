@@ -483,6 +483,8 @@ class DesktopAgent:
             for bundle in (app, f"{app} Creator Studio"):  # the iWork apps' bundle names
                 if subprocess.run(["open", "-a", bundle], capture_output=True).returncode == 0:
                     _until_front(app)
+                    if app == "TextEdit" and _blank_textedit():
+                        return "opened TextEdit with a new blank document, ready to type in"
                     return f"opened {app}"
             raise Refused(f"{app} could not be opened")
         path = Path(target).expanduser()
@@ -768,6 +770,32 @@ def _default_app(path: Path) -> str:
     if url is None:
         return ""
     return Path(str(url.path())).stem.removesuffix(" Creator Studio")
+
+
+def _blank_textedit() -> bool:
+    """TextEdit just opened shows its Open panel, not a document (and keys typed then go into
+    the panel: textedit_plain typed its list there, v15i). With no document window open,
+    close the panel and make a new document. True if one was made."""
+    import ApplicationServices as AX
+
+    from .axtree import _attr
+    name, pid = frontmost()
+    if name != "TextEdit":
+        return False
+    app = AX.AXUIElementCreateApplication(pid)
+    for _ in range(10):  # the panel takes a moment to come up after a cold start
+        windows = _attr(app, "AXWindows") or []
+        if any(_attr(w, "AXDocument") or str(_attr(w, "AXTitle") or "").startswith("Untitled")
+               for w in windows):
+            return False  # a document is open already: leave it to the agent
+        if windows:
+            break
+        time.sleep(0.1)
+    control.key("escape")
+    time.sleep(0.15)
+    control.key("cmd+n")
+    time.sleep(0.25)
+    return True
 
 
 def _until_front(app: str, min_seconds: float = 0.15, timeout: float = 1.5) -> None:
