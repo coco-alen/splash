@@ -107,7 +107,30 @@ def _terminate(names: set[str]) -> None:
             app.forceTerminate()
 
 
+def _close_windows(names: set[str]) -> None:
+    """Close the apps' windows with their close buttons, through Accessibility. Force-quit
+    alone left Numbers' imported CSVs ("budget 2", "budget 3", ...) to be restored on the
+    next launch: 74 of them after a day of runs, each slower to start and to read."""
+    import ApplicationServices as AX
+    from AppKit import NSWorkspace
+
+    from .axtree import _attr
+    for app in NSWorkspace.sharedWorkspace().runningApplications():
+        if str(app.localizedName()) not in names:
+            continue
+        element = AX.AXUIElementCreateApplication(app.processIdentifier())
+        for window in list(_attr(element, "AXWindows") or [])[:200]:
+            button = _attr(window, "AXCloseButton")
+            if button is not None:
+                AX.AXUIElementPerformAction(button, "AXPress")  # one that asks stays open
+
+
 def quit_apps() -> None:
+    try:
+        _close_windows({"Numbers", "Pages", "Keynote"})
+        time.sleep(0.5)
+    except Exception:  # cleanup only: the force-quit below still runs
+        pass
     _terminate({"Numbers", "Pages", "Keynote"})  # automation of these is not granted
     for app in ("TextEdit", "Calculator", "Preview"):
         try:

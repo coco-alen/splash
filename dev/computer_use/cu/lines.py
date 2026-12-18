@@ -130,6 +130,35 @@ def document_figures(apps=("TextEdit", "Numbers", "Preview", "Pages"), budget: i
     return found
 
 
+def named_files(instruction: str, anywhere: bool = False) -> list:
+    """The text files (csv, txt, md, tsv) the task names that exist now, inside cu-sandbox
+    (or the home folder, `anywhere`): their contents on disk are exact where a table app
+    shows them only as pixels (Numbers gives Accessibility no cells)."""
+    from pathlib import Path
+    found = []
+    for name in dict.fromkeys(re.findall(r"\b[\w-]+\.(?:csv|txt|md|tsv)\b", instruction)):
+        roots = [SANDBOX] + ([Path.home()] if anywhere else [])
+        for root in roots:
+            hits = [p for p in [root / name, *root.glob(f"*/{name}")] if p.is_file()]
+            if hits:
+                found.append(hits[0])
+                break
+    return found
+
+
+def file_figures(instruction: str, anywhere: bool = False) -> list[str]:
+    """The figures in the text files the task names, as the disk holds them."""
+    figures = []
+    for path in named_files(instruction, anywhere):
+        try:
+            text = path.read_text(errors="replace")[:20000]
+        except OSError:
+            continue
+        figures += [f for f in re.findall(r"\d[\d.,]*\d", text)
+                    if sum(c.isdigit() for c in f) >= 3]
+    return figures
+
+
 def _figure(text: str) -> float | None:
     try:
         return float(text.replace(",", ""))
@@ -434,6 +463,9 @@ class LineAgent(PlanAgent):
                     sources = ("TextEdit", "Numbers", "Preview", "Pages") + \
                         (() if typing_into == "Calculator" else ("Calculator",))
                     exact = {_figure(f) for f in document_figures(sources)}
+                    if typing_into == "Calculator":  # the inputs: as the files hold them
+                        exact |= {_figure(f) for f in file_figures(
+                            self._instruction, getattr(self.guard, "anywhere", False))}
                 except Exception:
                     exact = set()
                 read_elsewhere = all(_figure(f) in exact for f in typed_figures)
@@ -461,7 +493,8 @@ class LineAgent(PlanAgent):
                      if sum(c.isdigit() for c in f) >= 3 and f not in self._instruction]
             if typed:
                 try:
-                    shown = document_figures()
+                    shown = document_figures() + file_figures(
+                        self._instruction, getattr(self.guard, "anywhere", False))
                 except Exception:  # a check, never a reason for the turn to fail
                     shown = []
                 values = {_figure(f) for f in shown}
@@ -906,8 +939,14 @@ class LineAgent(PlanAgent):
             text = front_document_text(1500)
             if text or owner not in ("Numbers", "Preview", "Pages", "Keynote"):
                 return text
-            # A table or a PDF has no text area: its figures, as the app holds them
-            # (budget_sum read Numbers' table five times over, v15c).
+            # A table has no text area, and Numbers gives no cells: a file the task names,
+            # shown under its name, is read from the disk instead.
+            title = front_title().lower()
+            for path in named_files(self._instruction, getattr(self.guard, "anywhere", False)):
+                if path.stem.lower() in title:
+                    body = path.read_text(errors="replace")[:1500]
+                    return (f"\n{path.name}, which this {owner} window shows, as the disk holds "
+                            f"it (exact):\n\"\"\"\n{body}\n\"\"\"")
             figures = document_figures((owner,))
             return ("\nThe figures this " + owner + " document holds, in order, as the app "
                     "itself has them (exact): " + ", ".join(figures)) if figures else ""
