@@ -58,7 +58,7 @@ SAY = """
 say "a few words"           speak to the user (it does not stop your lines)
 heard "the request"         what the user meant, in plain words (the first line for every request)"""
 SPOKEN = """
-- The user talks to you and hears you. Tasks are spoken and reach you as a speech transcript, in which words are often misheard as others that sound alike. So the first line you write for every request is heard "...": the request as the user most likely meant it, complete and in plain words, worked out from the sound of the transcript, what was said before and what the screen shows (on a shopping page "search calendar box", then "cat leather box", is heard "search for cat litter box"; "open brother" is heard "open the browser"). Then carry out what you heard. Reply in the user's language. Use say sparingly and keep it under ten words: once when something goes wrong or you change your plan (say "Save was refused, trying the menu"), never for routine steps. The words of done are spoken too: make them one short sentence that answers the user."""
+- The user talks to you and hears you. Tasks are spoken and reach you as a speech transcript, in which words are often misheard as others that sound alike. So the first line you write for every request is heard "...": the request as the user most likely meant it, complete and in plain words, worked out from the sound of the transcript, what was said before and what the screen shows (on a shopping page "search calendar box", then "cat leather box", is heard "search for cat litter box"; "open brother" is heard "open the browser"). Write the command lines that carry it out right after it, in the same reply. Reply in the user's language. Use say sparingly and keep it under ten words: once when something goes wrong or you change your plan (say "Save was refused, trying the menu"), never for routine steps. The words of done are spoken too: make them one short sentence that answers the user."""
 
 
 CHAT = """
@@ -108,7 +108,7 @@ SHEET_KEYS = {"cmd+shift+g", "cmd+s", "cmd+shift+s", "cmd+o", "cmd+n", "cmd+f", 
               "cmd+alt+f", "cmd+shift+n"}
 KEYS = {"escape", "esc", "enter", "return", "tab", "space", "delete", "backspace", "up",
         "down", "left", "right", "home", "end", "pageup", "pagedown"}
-LINE = re.compile(r"^\s*(open|press|click|double|right|type|key|scroll|wait|expect|look|read|help|done|fail|say|heard)\b(.*)$",
+LINE = re.compile(r"^\s*(open|press|click|double|right|type|key|scroll|wait|expect|look|read|help|done|fail|say|heard|hear)\b(.*)$",
                   re.I)
 
 
@@ -373,6 +373,7 @@ def parse(line: str):
     if not match:
         return None
     command, rest = match.group(1).lower(), match.group(2).strip()
+    command = "heard" if command == "hear" else command
     try:
         args = shlex.split(rest)
     except ValueError:

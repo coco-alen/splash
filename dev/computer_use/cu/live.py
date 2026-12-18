@@ -59,7 +59,7 @@ SPEECH_NOTE = (
 FILLER_WORDS = {"uh", "um", "er", "erm", "ah", "oh", "eh", "huh", "mm", "mhm", "hmm", "hm",
                 "ok", "okay", "yeah", "yep", "yes", "right", "sure", "alright", "all", "so",
                 "well", "good", "nice", "cool", "great", "thanks", "thank", "you", "i", "see",
-                "got", "it", "ha", "haha"}
+                "got", "it", "ha", "haha", "aha", "uh-huh", "mhmm"}
 FILLER_CHARS = "嗯啊哦噢呃额好的行对是哈哼呀吧嘛啦哎唉喔谢明白知道了可以"
 # Stopping early is the safe direction: whole-utterance stop words (repeats too), or a clear
 # phrase anywhere in what was said (after SGLive's STOP_WORDS).
