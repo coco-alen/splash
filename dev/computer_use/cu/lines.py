@@ -517,6 +517,15 @@ class LineAgent(PlanAgent):
                 raise Steer(f"the Save dialog is open and its name field takes the file's name, "
                             f"{wanted[-1]}, not the content: key escape, type the content "
                             f"into the document, then save as {wanted[-1]}")
+        if command == "type" and args and args[-1].strip().startswith(("/", "~")) and \
+                frontmost()[0] in ("TextEdit", "Preview", "Numbers", "Pages", "Keynote") and \
+                "cmd+shift+g" not in self._last_line.lower().replace(" ", "") and \
+                not re.fullmatch(r"[~/][^\n]*/[^/\n]+\.[A-Za-z0-9]{1,5}", args[-1].strip()) and \
+                self._save_folder():
+            # A folder typed straight after the name runs into the name field
+            # ("result.txt/Users/.../cu-sandbox", calc_to_file v15o, 70 s).
+            raise Steer("that path would go into the Save dialog's name field: key "
+                        "cmd+shift+g first, then type the folder and key enter")
         if command == "type" and args and frontmost()[0] in ("TextEdit", "Preview", "Numbers",
                                                               "Pages", "Keynote") and \
                 re.fullmatch(r"[~/][^\n]*/[^/\n]+\.[A-Za-z0-9]{1,5}", args[-1].strip()) and \
