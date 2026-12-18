@@ -93,6 +93,8 @@ DOCUMENT_APPS = {"TextEdit", "Preview", "Numbers", "Pages", "Keynote"}
 def allow_all() -> None:
     """--all-apps: every app but NEVER (the guard's other rules all stay)."""
     APPS.everything = DOCK_ITEMS.everything = True
+    APPS.discard(BROWSER)  # with the user's own browsers open to it, the harness's
+    NEVER.add(BROWSER)  # private Chrome is no longer one the agent can reach
     DENY.clear()
     DENY.update(NEVER)
 

@@ -475,6 +475,23 @@ class DesktopAgent:
         apps = {a.lower(): a for a in set.__iter__(APPS) if a != BROWSER}
         target = re.sub(r"^\s*-a\s+", "", target).strip().strip('"')  # the shell's open -a "App"
         name = target.lower().removesuffix(".app").strip()
+        short = {"edge": EDGE, "chrome": "Google Chrome", "brave": "Brave Browser"}.get(name)
+        if short:
+            target, name = short, short.lower()
+        address = _web_address(target)
+        if APPS.everything and (address or name in BROWSER_WORDS or
+                                (name in OTHER_BROWSERS and not _installed_app(name))):
+            # "the browser" is whichever one is in use, as a person would mean it; and a
+            # browser this Mac does not have (the model's habit is Google Chrome) is the
+            # one it does have, not a refusal (a live session's first request died on it).
+            choice = _the_browser()
+            if choice is None:
+                raise Refused("no web browser is installed on this Mac")
+            if address and choice != EDGE:
+                subprocess.run(["open", "-a", choice, address], capture_output=True)
+                _until_front(choice, min_seconds=0.3)
+                return f"opened {address} in {choice}"
+            target, name = choice, choice.lower()
         if name not in apps and APPS.everything and "/" not in target:
             installed = _installed_app(target.removesuffix(".app").strip())
             if installed and installed in APPS:
@@ -482,7 +499,9 @@ class DesktopAgent:
             elif installed:
                 raise Refused(f"{installed} is never used by this agent")
             elif not Path(target).suffix and not Path(target).expanduser().exists():
-                raise Refused(f"no app named {target} is installed on this Mac")
+                raise Refused(f"no app named {target} is installed on this Mac; if it is a "
+                              'website, open "https://its address", or click its link on '
+                              "the page")
         if name in apps:
             app = apps[name]
             if app == EDGE:
@@ -993,6 +1012,45 @@ def _styled(element, value: str, limit: int) -> str:
         return "".join(out) if any_style else ""
     except Exception:
         return ""
+
+
+BROWSERS = ("Safari", "Google Chrome", "Firefox", "Arc", "Brave Browser", "Microsoft Edge")
+BROWSER_WORDS = {"browser", "the browser", "web browser", "a browser", "my browser",
+                 "internet", "the internet", "web", "the web", "浏览器"}
+OTHER_BROWSERS = {"google chrome", "chrome", "firefox", "arc", "brave", "brave browser",
+                  "opera", "chromium", "microsoft edge", "edge", "safari",
+                  "google chrome for testing"}
+
+
+def browsers() -> list[str]:
+    """The browsers installed on this Mac, in the order the agent prefers them (Edge last:
+    it may use only an InPrivate window of it)."""
+    return [b for b in BROWSERS if _installed_app(b)]
+
+
+def _the_browser() -> str | None:
+    """The browser a person would mean by "the browser": the one in front, else one that
+    is already running, else the first installed."""
+    have = browsers()
+    front = frontmost()[0]
+    if front in have:
+        return front
+    import AppKit
+    running = {a.localizedName() for a in AppKit.NSWorkspace.sharedWorkspace()
+               .runningApplications()}
+    return next((b for b in have if b in running and b != EDGE), have[0] if have else None)
+
+
+def _web_address(target: str) -> str | None:
+    """`target` as a web address (https://..., or a bare host such as amazon.com), or None."""
+    target = target.strip()
+    if re.match(r"https?://\S+$", target, re.I):
+        return target
+    if re.match(r"(?:[a-z0-9-]+\.)+(?:com|org|net|edu|gov|io|ai|cn|co|uk|de|jp|fr|app|dev|"
+                r"tv|me|info|wiki)(?:/\S*)?$", target, re.I) and \
+            not Path(target).expanduser().exists():
+        return "https://" + target
+    return None
 
 
 def _installed_app(name: str) -> str | None:

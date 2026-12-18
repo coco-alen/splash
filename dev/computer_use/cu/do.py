@@ -154,6 +154,9 @@ def main(argv=None):
         sys.exit("This needs Accessibility permission for the app running this terminal: "
                  "System Settings > Privacy & Security > Accessibility.")
     if args.all_apps:
+        if args.browser:
+            p.error("--browser (the harness's own Chrome) is not used with --all-apps: "
+                    "the agent uses the browsers on this Mac")
         guard.allow_all()
     for app in args.allow:
         if app in HARD_DENY:

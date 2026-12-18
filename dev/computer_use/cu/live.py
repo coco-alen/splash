@@ -49,7 +49,9 @@ SPEECH_NOTE = (
     "correct, continue or repeat an earlier request, carry that request out as corrected, from "
     "the screen as it is. A complaint (\"what are you doing\", \"you didn't do it\") means "
     "the last request is still not done: do it now, another way; never apologise, and never "
-    "say you will wait. Words that break off (\"open the browser and\") are the start of a "
+    "say you will wait. A wish (\"I want to search for X\", \"I need some pictures of "
+    "X\") is a request: do it now, with your best guess at what is meant; never answer that "
+    "you are ready or ask the user to go ahead. Words that break off (\"open the browser and\") are the start of a "
     "request: do the part that is clear. If they are a new request, do it; only if they ask "
     "for nothing on the screen, reply with one done line.")
 # Backchannels are not requests (SGLive routes them to "ignore"): an utterance made only
@@ -249,6 +251,15 @@ class Live:
 
         started = time.time()
         self.busy.set()
+        heard = []
+
+        def on_heard(meant):  # the model's reading of the transcript, before it acts
+            if not heard and not same_words(meant, text):
+                self.log(f'  (heard as: "{meant}")')
+            heard[:] = [meant]
+            self.current = meant
+
+        self.agent.on_heard = on_heard
         try:
             self.current = text
             opening, instruction = self._opening(text)
@@ -266,15 +277,19 @@ class Live:
                                 prefill=True)
             self.log("  (the sentence went on; starting again on all of it)")
             return outcome
-        self.run.record({"kind": "task", "id": f"task{n:02d}", "level": 0, "instruction": text,
+        self.run.record({"kind": "task", "id": f"task{n:02d}", "level": 0, "instruction": text, "heard": heard[0] if heard else None,
                          "success": status == "success",
                          "why": "the agent's own verdict (no judge)", "claimed": status,
                          "steps": outcome["steps"], "seconds": outcome["seconds"],
                          "consults": outcome.get("consults", []), "wall": round(wall, 1),
                          "counts": outcome.get("counts", {}), "trace": trace})
-        self.notes.append(f'- "{text}": {status}' + (f" ({answer})" if answer else ""))
-        self.last = (text, status, answer)
-        self.said = (self.said + [(text, {"success": "done", "stopped": "stopped by the user"}
+        # What the model took the words to mean goes into the conversation with them: the
+        # next transcript is read against requests as understood, not as misheard.
+        meant = heard[0] if heard and not same_words(heard[0], text) else None
+        self.notes.append(f'- "{meant or text}": {status}' + (f" ({answer})" if answer else ""))
+        self.last = (meant or text, status, answer)
+        self.said = (self.said + [(text, (f'understood as "{meant}"; ' if meant else "") +
+                                   {"success": "done", "stopped": "stopped by the user"}
                                    .get(status, status) + (f": {answer}" if answer else ""))]
                      )[-5:]
         # The session goes on: close the task in it, so the next one starts clean.

@@ -55,9 +55,10 @@ fail "why"                  the task cannot be done"""
 
 
 SAY = """
-say "a few words"           speak to the user (it does not stop your lines)"""
+say "a few words"           speak to the user (it does not stop your lines)
+heard "the request"         what the user meant, in plain words (the first line for every request)"""
 SPOKEN = """
-- The user talks to you and hears you. Tasks are spoken, so a word may be misheard: take the sensible reading. Reply in the user's language. Use say sparingly and keep it under ten words: once when something goes wrong or you change your plan (say "Save was refused, trying the menu"), never for routine steps. The words of done are spoken too: make them one short sentence that answers the user."""
+- The user talks to you and hears you. Tasks are spoken and reach you as a speech transcript, in which words are often misheard as others that sound alike. So the first line you write for every request is heard "...": the request as the user most likely meant it, complete and in plain words, worked out from the sound of the transcript, what was said before and what the screen shows (on a shopping page "search calendar box", then "cat leather box", is heard "search for cat litter box"; "open brother" is heard "open the browser"). Then carry out what you heard. Reply in the user's language. Use say sparingly and keep it under ten words: once when something goes wrong or you change your plan (say "Save was refused, trying the menu"), never for routine steps. The words of done are spoken too: make them one short sentence that answers the user."""
 
 
 CHAT = """
@@ -70,7 +71,10 @@ def system_prompt(anywhere: bool, browser: str, spoken: bool = False,
     files = (f"The user's files are in their home folder {Path.home()}." if anywhere else
              f"The task's files are in the folder {SANDBOX}.")
     apps = apps_text()
-    web = ("; for the web use Safari or Google Chrome" if APPS.everything
+    from .desktop import browsers
+    web = (f'; for the web use {" or ".join(browsers()) or "a browser"} (open "browser" '
+           'brings the browser forward, and open "https://address" opens a page in it)'
+           if APPS.everything
            else f" and the open browser window ({browser})")
     return f"""You operate a macOS desktop for the user. You see the screen as a stream of screenshots, newest last, each with the frontmost app, its windows and where its document is saved. Coordinates X Y are on a 0-1000 grid over the whole screen. When only part of the screen changed, you get just that part with its place on the grid; X Y still refers to the whole screen.
 
@@ -104,7 +108,7 @@ SHEET_KEYS = {"cmd+shift+g", "cmd+s", "cmd+shift+s", "cmd+o", "cmd+n", "cmd+f", 
               "cmd+alt+f", "cmd+shift+n"}
 KEYS = {"escape", "esc", "enter", "return", "tab", "space", "delete", "backspace", "up",
         "down", "left", "right", "home", "end", "pageup", "pagedown"}
-LINE = re.compile(r"^\s*(open|press|click|double|right|type|key|scroll|wait|expect|look|read|help|done|fail|say)\b(.*)$",
+LINE = re.compile(r"^\s*(open|press|click|double|right|type|key|scroll|wait|expect|look|read|help|done|fail|say|heard)\b(.*)$",
                   re.I)
 
 
@@ -357,6 +361,8 @@ def parse(line: str):
     line = MARKER.split(line)[0].strip()
     if len(line) > 1 and line[0] == line[-1] == "`":  # a line in markdown code quotes
         line = line.strip("`").strip()  # (not the last ` of key cmd+`)
+    # 'command line: open "Wikipedia"' ran nothing, twice, in a live session
+    line = re.sub(r"^(?:command lines?|commands?)\s*:\s*", "", line, flags=re.I)
     # right-click, double_click, double click: the commands right and double
     line = re.sub(r"^(right|double)\s*[-_ ]\s*click\b", r"\1", line, flags=re.I)
     held = MODCLICK.match(line)
@@ -420,6 +426,7 @@ class LineAgent(PlanAgent):
         self.interrupt = threading.Event()  # set from outside (a new spoken command): the
         # task stops before its next line
         self.context_tokens = 0  # the session's length at the last decision
+        self.on_heard = None  # on_heard(text): the request as the model understood it
         self.say = None  # say(text, kind): speaks to the user, in live mode with a voice
         self.stop_on_touch = True  # someone using the Mac ends the task (not in live mode)
         self.crops = crops  # a small change goes in as its region, not the whole screen
@@ -862,7 +869,7 @@ class LineAgent(PlanAgent):
             prose = MARKER.split(content)[0].strip()
             if not ran and ending is None and prose and self.conversational and \
                     not any((parse(re.sub(r"^\d+\.\s*", "", h.split(" -> ")[0])) or ("",))[0]
-                            not in ("done", "look", "read", "expect", "help", "fail", "say",
+                            not in ("done", "look", "read", "expect", "help", "fail", "say", "heard",
                                     "wait") for h in history):
                 # Spoken to, it answered in words and has done nothing: that is its reply
                 # (a live session wrote "I'm ready..." 34 times to "let me try this agent").
@@ -892,7 +899,7 @@ class LineAgent(PlanAgent):
             # click "File", then click "Save" is a menu, not a loop
             patterns.append((exact, pattern))
             acted = any((parse(line) or ("",))[0] not in ("done", "look", "read", "expect",
-                                                          "help", "fail", "say")
+                                                          "help", "fail", "say", "heard")
                         for line in ran)
             if kind == "done" and acted:
                 # SGLive: a done written right after this turn's actions guesses at a screen
@@ -902,7 +909,7 @@ class LineAgent(PlanAgent):
                 kind = "look"
             elif kind == "done" and not any(
                     (parse(re.sub(r"^\d+\.\s*", "", h.split(" -> ")[0])) or ("",))[0] not in
-                    ("done", "look", "read", "expect", "help", "fail", "say", "wait")
+                    ("done", "look", "read", "expect", "help", "fail", "say", "heard", "wait")
                     for h in history):
                 answer, status = ending[1], "success"  # a reply, nothing done to check
                 break
@@ -1235,6 +1242,11 @@ class LineAgent(PlanAgent):
 
     def _do(self, line, ran, report, start_thumb, record, history):
         """Run one line; returns how the turn ends, or None to go on."""
+        if (parse(line) or ("",))[0] == "heard":  # no action: it need not wait for the hold
+            ran.append(line.strip())
+            if self.on_heard is not None:
+                self.on_heard(" ".join(parse(line)[1]))
+            return None
         if self.hold.is_set():
             # The user is speaking (SGLive: no action starts during speech): wait for the
             # words, which may stop or change this task. An 8 s cap let a line through
