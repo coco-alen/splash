@@ -54,6 +54,16 @@ SPEECH_NOTE = (
     "you are ready or ask the user to go ahead. Words that break off (\"open the browser and\") are the start of a "
     "request: do the part that is clear. If they are a new request, do it; only if they ask "
     "for nothing on the screen, reply with one done line.")
+# With a hosted executor the local model writes only this.
+BRIEF = ("Do not act yet. Reply with exactly one line and nothing after it:\n"
+         "heard \"<the request rewritten as one precise instruction>\"\n"
+         "The instruction is for another agent, which sees the screen but did not hear the "
+         "user: name the app or the site and the exact words to type or click, put misheard "
+         "words right (a word that is not something one asks of a computer is a misheard "
+         "one: \"open brother\" is \"open the browser\", \"cat leather box\" in a shop "
+         "is \"cat litter box\"), and replace \"it\", \"that\" and \"the second one\" with what "
+         "they refer to. Only if the user asks for nothing to be done on the screen, reply "
+         "instead: done \"<a short spoken reply>\".")
 # Backchannels are not requests (SGLive routes them to "ignore"): an utterance made only
 # of these words is dropped, however they are strung together ("Okay. Uh.", "嗯好的").
 FILLER_WORDS = {"uh", "um", "er", "erm", "ah", "oh", "eh", "huh", "mm", "mhm", "hmm", "hm",
@@ -139,6 +149,8 @@ class Live:
         self.last = None  # (request, status, answer) of the last one finished
         self.revising = None  # the request a new utterance interrupted
         self.said: list[tuple[str, str]] = []  # (words, how it went), the conversation
+        self.executor = None  # a hosted model's client: it carries out what is asked
+        self.executor_extra: dict = {}
         self.heard_as: list[tuple[str, str]] = []  # (as understood, transcript)
         self._hearing = (0.0, "")
         self.spec = None  # words a task was started on at a pause, not final yet
@@ -283,8 +295,11 @@ class Live:
         try:
             self.current = text
             opening, instruction = self._opening(text)
-            outcome = self.agent.task(self.session, self.stream, instruction, record,
-                                      opening=[{"role": "user", "content": opening}])
+            if self.executor is not None:
+                outcome = self._delegated(text, opening, instruction, record, on_heard)
+            else:
+                outcome = self.agent.task(self.session, self.stream, instruction, record,
+                                          opening=[{"role": "user", "content": opening}])
         finally:
             self.busy.clear()
         status, answer = outcome["status"], outcome.get("answer") or ""
@@ -331,6 +346,63 @@ class Live:
                      .get(status, "That did not work."), "done")
         self.log(f"  => {status} in {wall:.0f} s, {outcome['steps']} turns"
                  + (f": {answer}" if answer else ""))
+        return outcome
+
+    def _delegated(self, text, opening, instruction, record, on_heard) -> dict:
+        """The local model works out what is asked; the hosted model does it. The local one
+        has the conversation and has watched the screen, so the misheard and the vague
+        ("search it", "the second one") are settled here, and what goes out is one
+        instruction that needs neither."""
+        from . import remote
+        from .lines import system_prompt
+        began = time.monotonic()
+        self.stream.pause()
+        written = []
+
+        def first_line(piece):  # one line is asked for: stop reading at its end
+            written.append(piece)
+            return "\n" not in "".join(written).strip()
+
+        self.session.append([{"role": "user", "content": opening + "\n" + BRIEF}],
+                            prefill=False)
+        content, _, took, _ = self.session.stream(first_line, max_tokens=120)
+        found = re.search(r'^\s*(heard|hear|done)\b\s*"((?:[^"\\\n]|\\.)+)"', content,
+                          re.M | re.I)
+        command, meant = (found.group(1).lower(), found.group(2).replace('\\"', "'").strip()) if found \
+            else ("heard", text)
+        if command == "done" and same_words(meant, text):
+            command = "heard"  # the request given back as a reply: it is the request
+        line = f'{"done" if command == "done" else "heard"} "{meant}"'
+        self.session.append([{"role": "assistant", "content": line}], prefill=True)
+        if command in ("done", "fail") or self.agent.interrupt.is_set():
+            status = "stopped" if self.agent.interrupt.is_set() else "success"
+            return {"status": status, "answer": meant if command == "done" else "",
+                    "steps": 1, "seconds": [took], "counts": {"brief_s": round(took, 2)}}
+        on_heard(meant)
+        if remote.private_front():  # nothing of this app may go out: the local model acts
+            return self.agent.task(self.session, self.stream, meant, record, opening=[
+                {"role": "user", "content": f"Now carry that out. {HOW}"}])
+        self.session.append([{"role": "user", "content": "Another agent carries that out; "
+                              "you will be told how it went."}], prefill=True)
+        session = remote.RemoteSession(self.executor, [
+            {"role": "system", "content": system_prompt(self.anywhere, "", False, False)}],
+            **self.executor_extra)
+        earlier = "".join(f"\n- {m}" for m, _ in self.heard_as[-3:])
+        task = (f"Task: {meant}\n" + (f"Done before this, oldest first:{earlier}\n"
+                                      if earlier else "") +
+                "Start from the screen as it is. " + HOW + " The words of done are spoken "
+                "to the user: one short sentence, in the language of the task.")
+        self.stream.filter, self.agent.text_share = remote.view, remote.shown
+        try:
+            outcome = self.agent.task(session, self.stream, meant, record,
+                                      opening=[{"role": "user", "content": task}])
+        finally:
+            self.stream.filter = self.agent.text_share = None
+            getattr(self.agent, "_describe_cache", {}).clear()
+        outcome.setdefault("counts", {})["brief_s"] = round(took, 2)
+        outcome["counts"]["executor"] = self.executor.model
+        self.log(f"  (understood in {took:.1f} s; {self.executor.model} took "
+                 f"{time.monotonic() - began - took:.1f} s)")
         return outcome
 
     def _opening(self, text: str) -> tuple[str, str]:
@@ -413,6 +485,10 @@ def main(argv=None):
     p.add_argument("--expert", default=DEFAULT_EXPERT,
                    help="the large model asked when the agent is stuck (default %(default)s, "
                    "used when an Inco key is found: $INCO_API_KEY or ~/.config/inco.env)")
+    p.add_argument("--executor", metavar="MODEL", nargs="?", const="deepseek-v4.1-flash:fast",
+                   help="a hosted model on Inco carries out each request, which the local "
+                        "model first puts into one precise instruction (default "
+                        "%(const)s). Screenshots of the app in front go to it.")
     p.add_argument("--no-expert", action="store_true", help="never ask the large model")
     p.add_argument("--no-voice", action="store_true",
                    help="typed commands only: no microphone, no speech")
@@ -486,6 +562,15 @@ def main(argv=None):
             mouth = Mouth(args.tts_port, args.voice, args.language, speed=args.speech_speed)
             agent.say = mouth.say
     live = Live(agent, run, g.anywhere, say=mouth.say if mouth else None)
+    if args.executor:
+        if not key:
+            sys.exit("--executor needs the Inco key ($INCO_API_KEY or ~/.config/inco.env).")
+        live.executor = Client(None, None, 400, url="https://api.inco.ai/v1", api_key=key,
+                               model=args.executor, timeout=60)
+        live.executor_extra = {"thinking": {"type": "disabled"}}
+        print(f"Executor: {args.executor} on Inco carries out what the local model "
+              "understood. It is sent screenshots of the app in front (never of mail, "
+              "messages, notes, photos or password apps).")
     if voice:
         import json
 

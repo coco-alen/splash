@@ -48,12 +48,13 @@ def snapshot() -> dict:
 
 
 def masked(shot: Image.Image, width: int, height: int,
-           at: dict | None = None) -> tuple[Image.Image, list[str]]:
+           at: dict | None = None, share=None) -> tuple[Image.Image, list[str]]:
     """The screenshot with everything outside the allowed apps' windows blanked. `at` is the
     `snapshot` taken with it (the screen as it is now, if none). Returns the image and a
     note of what was hidden."""
     windows = at["windows"] if at else onscreen_windows()
     front = (at or {}).get("front") or frontmost()[0]
+    may = share or shareable  # (owner, front) -> may it be shown
     out = Image.new("RGB", shot.size, (128, 128, 128))
     draw = ImageDraw.Draw(out)
     sx, sy = shot.width / width, shot.height / height
@@ -78,7 +79,7 @@ def masked(shot: Image.Image, width: int, height: int,
         title = str(info.get("kCGWindowName") or "")
         panel = owner.startswith("Open and Save Panel") or \
             owner == "com.apple.appkit.xpc.openAndSavePanelService"
-        if shareable(owner, front) or (panel and shareable(front, front)):
+        if may(owner, front) or (panel and may(front, front)):
             region = shot.crop(box)
             if owner == "Finder" and layer == 0 and title and title not in keep_names:
                 small = region.resize((max(region.width // 24, 1), max(region.height // 24, 1)))
@@ -94,7 +95,7 @@ def masked(shot: Image.Image, width: int, height: int,
                 hidden.append(f"the {owner} launcher is open and hidden")
             elif owner == front:
                 hidden.append(f"the front app, {owner}, holds private things and is hidden")
-    if shareable(front, front):  # the allowed app's menus, not the status icons on the right
+    if may(front, front):  # the allowed app's menus, not the status icons on the right
         menus = (0, 0, round(shot.width * 0.5), round(bar * sy))
         out.paste(shot.crop(menus), menus[:2])
     return out, hidden

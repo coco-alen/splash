@@ -251,6 +251,22 @@ Inco: `deepseek-v4.1-flash:fast` answered 8 of 8 quick requests (0.3 s; 0.4 s wi
 screenshot, which it reads), where `:xfast` is held to 6 a minute. `sglive/run_splash.sh`
 with `INCO=1` now uses `:fast`; the expert of `cu live` stays `kimi-k3.1-pro:fast`.
 
+## A hosted executor (2026-12-18): `cu live --executor`
+
+The local model reads the transcript against the conversation and the screen it has been
+watching and writes one line, `heard "<one precise instruction>"` (0.3-0.5 s); a hosted
+model (`deepseek-v4.1-flash:fast` on Inco by default, thinking off) carries that out with
+the same command lines, guard and checks (`cu/remote.py`: the conversation is kept here
+and sent whole, with the newest four screenshots). It is sent only the windows of the app
+in front; mail, messages, notes, photos and password apps are always blank, and with one
+of those in front the local model acts instead. Browsers in front are shown to it.
+
+First run, four typed requests on the screen, all done: Calculator 37 x 49 in 5 s, the
+TextEdit list in 8 s, an Amazon search in 11 s. The same requests take the local model
+2.5-6 s: a DeepSeek turn is 0.6-4.8 s, a local one 0.1-0.3 s. In that run the local model
+passed "Open Brother" on as "open the brother app" (a brother-usa.com page was opened);
+the brief now carries the examples, checked on text only.
+
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 
 Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for

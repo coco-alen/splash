@@ -427,6 +427,7 @@ class LineAgent(PlanAgent):
         self.interrupt = threading.Event()  # set from outside (a new spoken command): the
         # task stops before its next line
         self.context_tokens = 0  # the session's length at the last decision
+        self.text_share = None  # (owner, front) -> may the window be named (hosted executor)
         self.on_heard = None  # on_heard(text): the request as the model understood it
         self.say = None  # say(text, kind): speaks to the user, in live mode with a voice
         self.stop_on_touch = True  # someone using the Mac ends the task (not in live mode)
@@ -479,7 +480,8 @@ class LineAgent(PlanAgent):
                          *(round(v) for v in (w.get("kCGWindowBounds") or {}).values()))
                         for w in onscreen_windows())  # front to back: an app switch counts
             if cache.get("key") != key:
-                cache["key"], cache["text"] = key, windows_text(self.guard) + \
+                cache["key"], cache["text"] = key, windows_text(
+                    self.guard, share=self.text_share) + \
                     _document_line(anywhere)
                 exact = self._source_text()
                 if exact and exact != cache.get("exact"):
@@ -773,7 +775,8 @@ class LineAgent(PlanAgent):
         stream.pause()  # frames go in at the turns' ends, below, not on their own
         began = time.monotonic()
         shot = stream.grab()
-        if stream.frames_sent and stream.same_as_sent(shot):
+        if stream.frames_sent and stream.same_as_sent(shot) and \
+                getattr(session, "sees_stream", True):
             # live mode: the idle stream already put this screen in the session
             session.append(list(opening) or [{"role": "user", "content": "Go on."}],
                            prefill=True)

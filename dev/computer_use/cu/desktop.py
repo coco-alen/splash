@@ -198,10 +198,14 @@ def settle(timeout: float = 6.0, still: float = 0.4) -> Image.Image:
     return last
 
 
-def windows_text(guard: Guard, allowed_only: bool = False) -> str:
+def windows_text(guard: Guard, allowed_only: bool = False, share=None) -> str:
+    """`share(owner, front)`, if given, says which apps' windows may be named (what goes to
+    a hosted model); it implies allowed_only."""
     name, _ = frontmost()
     front = name
-    if allowed_only and not shareable(name, front):
+    may = share or shareable
+    allowed_only = allowed_only or share is not None
+    if allowed_only and not may(name, front):
         name = "another app"
     rows, prompts = [], 0
     for info in onscreen_windows():
@@ -215,7 +219,7 @@ def windows_text(guard: Guard, allowed_only: bool = False) -> str:
             continue
         owner = str(info.get("kCGWindowOwnerName", ""))
         title = str(info.get("kCGWindowName") or "")
-        if allowed_only and not shareable(owner, front):  # what leaves the Mac names no other app's window
+        if allowed_only and not may(owner, front):  # what leaves the Mac names no other app's window
             rows.append("(another app's window)")
             continue
         rows.append(f"{owner}: {title!r}" if title else owner)
