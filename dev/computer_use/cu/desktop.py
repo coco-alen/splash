@@ -23,6 +23,7 @@ from .control import Refused
 from .guard import (
     APPS,
     BROWSER,
+    EDGE,
     SANDBOX,
     Guard,
     apps_text,
@@ -480,6 +481,9 @@ class DesktopAgent:
                 raise Refused(f"{installed} is never used by this agent")
         if name in apps:
             app = apps[name]
+            if app == EDGE and not getattr(self.guard, "edge", False):
+                raise Refused("Microsoft Edge is used only through --edge (its InPrivate "
+                              "window); for the web use Safari or Google Chrome")
             for bundle in (app, f"{app} Creator Studio"):  # the iWork apps' bundle names
                 if subprocess.run(["open", "-a", bundle], capture_output=True).returncode == 0:
                     _until_front(app)

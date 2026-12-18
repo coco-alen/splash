@@ -362,7 +362,8 @@ class Guard:
             return "the launcher"
         name, pid = frontmost()
         if not self._owner_ok(name, pid) or self._front_window_owner() in DENY:
-            raise Refused(f"keyboard input would go to {name}, which this agent may not use")
+            raise Refused(f"keyboard input would go to {name}, which this agent may not use: "
+                          'first bring an app forward with open "App name"')
         role, subrole, window = focused(pid)
         if text is not None and APPS.everything and name in SENDERS and "\n" in text:
             raise Refused(f"a new line typed in {name} may send a message; write one line, "

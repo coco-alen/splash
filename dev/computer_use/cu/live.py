@@ -29,7 +29,8 @@ from .runner import Run
 
 MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
 REPO = Path(__file__).resolve().parents[3]
-STOP_WORDS = {"stop", "stop it", "stop that", "cancel", "wait", "hold on", "never mind"}
+STOP_WORDS = {"stop", "stop it", "stop that", "cancel", "wait", "hold on", "never mind",
+              "停", "停下", "停止", "等一下", "等等", "算了", "别动", "取消"}
 IDLE_FRAME_GAP = 2.0  # seconds between frames while no task runs
 REBASE_TOKENS = 14000  # the session is rebuilt past this length, between tasks
 REBASE_IDLE_FRAMES = 10  # or after this many frames read in while idle
@@ -83,7 +84,7 @@ class Live:
             return
         if self.busy.is_set():
             self.agent.interrupt.set()
-        if text.lower().strip(" .!") in STOP_WORDS:
+        if text.lower().strip(" .!。！，,") in STOP_WORDS:
             if not self.busy.is_set():
                 self.log("  (nothing is running)")
             return
