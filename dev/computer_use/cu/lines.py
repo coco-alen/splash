@@ -661,6 +661,7 @@ class LineAgent(PlanAgent):
         recent = collections.deque(maxlen=2)  # (frame, windows) the last turns began from
         asking = None  # a consult of the large model not yet answered
         loop_checks = 0  # end checks run because the agent went round in circles
+        single = 0  # turns in a row of one action line each
         nudges = 0  # replies with no command line, asked again without using a turn
         steer_free = 0  # turns ended by a steering refusal, not counted either (up to 5)
         for turn in range(1, self.max_turns + 10):  # + the turns not counted (nudges, steers)
@@ -820,6 +821,15 @@ class LineAgent(PlanAgent):
                               "done. Stop and think about why, then do it another way.")
             failed = (kind == "broke" and broken >= 2) or kind == "done" or looped
             think = failed and not thought  # one thinking turn first
+            single = single + 1 if len(ran) == 1 and kind == "continue" and acted else 0
+            if single >= 2:
+                # One line a turn costs a screenshot and its read-in (about a second) for each
+                # line (textedit_bold: nine lines in ten turns, v15q).
+                follow.append("Write every line you are sure of in one reply (up to 6), not one "
+                              "line per reply; end with look only where you must see the "
+                              "result.")
+                single = 0
+                counts["batch_nudges"] = counts.get("batch_nudges", 0) + 1
             if report:
                 follow.insert(0, "What ran:\n" + "\n".join(report))
             asked = kind == "help"
