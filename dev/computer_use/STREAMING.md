@@ -284,6 +284,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v15o | short labels match whole words or initials (AC = All Clear) | 15/15 | 4.1 min (median task 10 s), 1 consult; budget_sum 46 s, calc_to_file 70 s the slowest |
 | v15p | a folder path typed in a Save dialog without Go to Folder is refused | 15/15 | **3.5 min (median task 10 s)**, 2 consults: the fastest run; every task but budget_sum (65 s) under 15 s |
 | v15q | a CSV opened by path goes to TextEdit (exact text, no Numbers import) unless the task names Numbers | 15/15 | **3.1 min (median task 13 s), 0 consults**: the fastest run; budget_sum 17 s (65 in v15p); every task under 20 s |
+| v15r | after two one-line turns, ask for all sure lines in one reply | 15/15 | 5.7 min (median 12 s), 5 consults: finder_tag_red 74 s (the placeholder "click X Y" written as is, eight times, onto a Calendar window behind Finder), finder_backup 100 s (20 turns trying to remove a stray "notes 2.txt" it may not delete) |
 
 What v13 changed, and why it was faster:
 
