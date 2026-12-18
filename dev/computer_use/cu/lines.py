@@ -503,6 +503,20 @@ class LineAgent(PlanAgent):
                     raise Steer(f"{wrong[0]} is not in the open document, whose figures read "
                                 f"{', '.join(dict.fromkeys(shown))}: type the figures as the "
                                 "document has them")
+        if command == "type" and args and frontmost()[0] in ("TextEdit", "Preview", "Numbers",
+                                                              "Pages") and \
+                not args[-1].strip().startswith(("/", "~")):
+            # The Save dialog's name field holds the file's name: typing the content there
+            # names the file after it (largest_csv saved "beta.csv.rtf", then renamed it in
+            # four turns, v15k).
+            wanted = re.findall(r"\bnamed ([\w-]+\.[A-Za-z0-9]{1,5})\b", self._instruction)
+            typed = args[-1].strip()
+            if wanted and typed not in wanted and typed.rsplit("/", 1)[-1] not in wanted and \
+                    re.fullmatch(r"[\w .-]+\.[A-Za-z0-9]{1,5}", typed) and \
+                    self._save_folder():
+                raise Steer(f"the Save dialog is open and its name field takes the file's name, "
+                            f"{wanted[-1]}, not the content: key escape, type the content "
+                            f"into the document, then save as {wanted[-1]}")
         if command == "type" and args and re.fullmatch(r"[^/\\\n]+\.txt", args[-1].strip()) \
                 and frontmost()[0] == "TextEdit" and self._rich_text_save():
             raise Steer("this Save dialog saves rich text (its format reads Rich Text "
