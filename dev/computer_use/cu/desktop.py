@@ -502,6 +502,8 @@ class DesktopAgent:
                     _until_front(app)
                     if app == "TextEdit" and _blank_textedit():
                         return "opened TextEdit with a new blank document, ready to type in"
+                    if app == "Calculator":
+                        calculator_keys_ready()
                     return f"opened {app}"
             raise Refused(f"{app} could not be opened")
         path = Path(target).expanduser()
@@ -794,6 +796,31 @@ def _default_app(path: Path) -> str:
     if url is None:
         return ""
     return Path(str(url.path())).stem.removesuffix(" Creator Studio")
+
+
+def calculator_keys_ready() -> bool:
+    """Calculator with its history sidebar open keeps the keyboard focus in that list, and
+    typed sums go nowhere (the display stayed 0 through a live task: it retyped 37*49 four
+    times, then clicked keys). The sidebar is hidden then, through its own button. True if
+    it was."""
+    import ApplicationServices as AX
+
+    from .axtree import _attr
+    from .guard import focused
+    name, pid = frontmost()
+    if name != "Calculator" or focused(pid)[0] != "AXOutline":
+        return False
+    queue = [_attr(AX.AXUIElementCreateApplication(pid), "AXFocusedWindow")]
+    while queue:
+        element = queue.pop(0)
+        if element is None:
+            continue
+        if (_attr(element, "AXDescription") or _attr(element, "AXTitle")) == "Hide Sidebar":
+            AX.AXUIElementPerformAction(element, "AXPress")
+            time.sleep(0.3)
+            return True
+        queue.extend(_attr(element, "AXChildren") or [])
+    return False
 
 
 def _blank_textedit() -> bool:

@@ -33,7 +33,7 @@ REPO = Path(__file__).resolve().parents[3]
 FILLERS = {"uh", "um", "uh huh", "mm", "mhm", "hmm", "ok", "okay", "yeah", "yes", "right",
            "sure", "alright", "all right", "good", "nice", "cool", "thanks", "thank you",
            "嗯", "嗯嗯", "啊", "哦", "噢", "好", "好的", "嗯好的", "行", "可以", "对", "是",
-           "谢谢", "明白", "知道了"}
+           "谢谢", "明白", "知道了", "啊哈", "啊哈哈", "哈哈", "嗯哼", "呃", "额", "嗯嗯嗯"}
 STOP_WORDS = {"stop", "stop it", "stop that", "cancel", "wait", "hold on", "never mind",
               "停", "停下", "停止", "等一下", "等等", "算了", "别动", "取消"}
 IDLE_FRAME_GAP = 2.0  # seconds between frames while no task runs

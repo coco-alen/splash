@@ -24,7 +24,12 @@ import time
 
 from . import control
 from .control import Refused
-from .desktop import _document_line, front_document_text, windows_text
+from .desktop import (
+    _document_line,
+    calculator_keys_ready,
+    front_document_text,
+    windows_text,
+)
 from .expert import snapshot
 from .guard import APPS, BROWSER, SANDBOX, apps_text, frontmost, in_sandbox
 from .planner import PlanAgent
@@ -496,6 +501,11 @@ class LineAgent(PlanAgent):
             raise Steer("Finder cannot cut files: select them, key cmd+c, open the target "
                           "folder, key cmd+alt+v (that moves them; cmd+v would copy)")
         typing_into = frontmost()[0] if command == "type" else ""
+        if command in ("type", "key") and frontmost()[0] == "Calculator":
+            try:
+                calculator_keys_ready()
+            except Exception:
+                pass
         # read in another app than the one typed into, and no other app's document opened
         # since (budget.csv opened in Numbers after a read of the Finder folder)
         # The read checks are for figures and names copied out of files the task names
@@ -740,8 +750,6 @@ class LineAgent(PlanAgent):
                     line = line.replace("\n", "\\n")  # typed line breaks, as the grammar writes them
                     if not self._take(line):
                         continue
-                    if self.hold.is_set():  # the user is speaking: wait for the words
-                        self.hold.wait_clear(8.0)
                     if self.interrupt.is_set():  # a new command: this line does not run
                         ending = ("stopped", "")
                         break
@@ -1169,6 +1177,14 @@ class LineAgent(PlanAgent):
 
     def _do(self, line, ran, report, start_thumb, record, history):
         """Run one line; returns how the turn ends, or None to go on."""
+        if self.hold.is_set():
+            # The user is speaking (SGLive: no action starts during speech): wait for the
+            # words, which may stop or change this task. An 8 s cap let a line through
+            # during a 9 s sentence (spoken test); the microphone clears it when the
+            # utterance ends, so the cap is only a guard.
+            self.hold.wait_clear(30.0)
+            if self.interrupt.is_set():
+                return ("stopped", "")
         if re.match(r"\s*(click|right|double|move|drag)\b[^\x22]*\bX\s+Y\b", line, re.I):
             # the grammar's placeholder written as is: it would click wherever "X Y" is
             # guessed to be (finder_tag_red clicked Calendar eight times, v15r)
