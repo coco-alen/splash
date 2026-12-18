@@ -269,7 +269,7 @@ class Hold:
         self._clear.wait(timeout)
 
 
-def _step_off_denied_app() -> None:
+def _step_off_denied_app(guard=None) -> None:
     """The user starts the agent from a terminal or VS Code, which is then in front, and
     every key would be refused there (a live session typed cmd+` into Code, refused, until
     it gave up). Finder is brought forward instead, through AppKit: no key reaches the app."""
@@ -277,7 +277,7 @@ def _step_off_denied_app() -> None:
 
     from .guard import Guard
     name, pid = frontmost()
-    if Guard()._owner_ok(name, pid):
+    if (guard or Guard())._owner_ok(name, pid):  # the agent's guard: it knows of --edge
         return
     for app in NSWorkspace.sharedWorkspace().runningApplications():
         if str(app.localizedName()) == "Finder":
@@ -470,7 +470,7 @@ class LineAgent(PlanAgent):
             # Finder comes forward first. Done here, when a key is about to be sent, and
             # not before every task: it changed the screen and cost each task a frame
             # (0.6-1.2 s before the first line, against 0.3 s without).
-            _step_off_denied_app()
+            _step_off_denied_app(self.guard)
         # X Y belongs to the screenshot the model saw: void it when the layout changed (a
         # window, sheet or menu opened, moved or closed; or the content moved a lot, rows
         # shifting), not when text was typed or matches highlighted in place.
