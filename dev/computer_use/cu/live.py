@@ -29,6 +29,11 @@ from .runner import Run
 
 MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
 REPO = Path(__file__).resolve().parents[3]
+# Backchannels: heard while the agent works, they are not requests (SGLive ignores them).
+FILLERS = {"uh", "um", "uh huh", "mm", "mhm", "hmm", "ok", "okay", "yeah", "yes", "right",
+           "sure", "alright", "all right", "good", "nice", "cool", "thanks", "thank you",
+           "嗯", "嗯嗯", "啊", "哦", "噢", "好", "好的", "嗯好的", "行", "可以", "对", "是",
+           "谢谢", "明白", "知道了"}
 STOP_WORDS = {"stop", "stop it", "stop that", "cancel", "wait", "hold on", "never mind",
               "停", "停下", "停止", "等一下", "等等", "算了", "别动", "取消"}
 IDLE_FRAME_GAP = 2.0  # seconds between frames while no task runs
@@ -74,17 +79,26 @@ class Live:
         self.session = self.stream = None
         self.done = 0
         self._idle_from = 0  # frames sent when the session last went idle
+        self.current = None  # the request running now
+        self.last = None  # (request, status, answer) of the last one finished
+        self.revising = None  # the request a new utterance interrupted
 
     # --- commands in ---------------------------------------------------------------
 
     def submit(self, text: str) -> None:
         """A command from the keyboard or the microphone. It stops the task running."""
         text = " ".join(text.split())
+        self.agent.hold.clear()  # the words are known: lines may run again
         if not text:
+            return
+        bare = text.lower().strip(" .!?。！？，,、~")
+        if bare in FILLERS or bare.replace(",", "").replace("，", "") in FILLERS:
+            self.log(f"  (\"{text}\": a filler, not a request; ignored)")
             return
         if self.busy.is_set():
             self.agent.interrupt.set()
-        if text.lower().strip(" .!。！，,") in STOP_WORDS:
+            self.revising = self.current  # what was running: the new words may revise it
+        if bare in STOP_WORDS:
             if not self.busy.is_set():
                 self.log("  (nothing is running)")
             return
@@ -133,8 +147,10 @@ class Live:
         started = time.time()
         self.busy.set()
         try:
-            outcome = self.agent.task(self.session, self.stream, text, record,
-                                      opening=[{"role": "user", "content": f"Task: {text}"}])
+            self.current = text
+            opening, instruction = self._opening(text)
+            outcome = self.agent.task(self.session, self.stream, instruction, record,
+                                      opening=[{"role": "user", "content": opening}])
         finally:
             self.busy.clear()
         status, answer = outcome["status"], outcome.get("answer") or ""
@@ -146,6 +162,7 @@ class Live:
                          "consults": outcome.get("consults", []), "wall": round(wall, 1),
                          "counts": outcome.get("counts", {}), "trace": trace})
         self.notes.append(f'- "{text}": {status}' + (f" ({answer})" if answer else ""))
+        self.last = (text, status, answer)
         # The session goes on: close the task in it, so the next one starts clean.
         closing = {"success": f'done "{answer}"', "stopped": "(stopped)"}.get(status, "(ended)")
         told = {"success": "That task is finished.",
@@ -161,6 +178,26 @@ class Live:
         self.log(f"  => {status} in {wall:.0f} s, {outcome['steps']} turns"
                  + (f": {answer}" if answer else ""))
         return outcome
+
+    def _opening(self, text: str) -> tuple[str, str]:
+        """The new words with the request before them (SGLive keeps the session's requests in
+        memory): "still that task", "no, Edge" or "it did not work" refer to it."""
+        unfinished = True  # the new words most likely go on with it
+        if self.revising:
+            before, how = self.revising, "it was running and these words stopped it"
+        elif self.last:
+            before, unfinished = self.last[0], self.last[1] != "success"
+            how = f"it ended: {self.last[1]}" + (f", {self.last[2]}" if self.last[2] else "")
+        else:
+            return f"The user says: {text}", text
+        self.revising = None
+        return (f'The previous request was: "{before}" ({how}).\n'
+                f"The user now says: {text}\n"
+                "If these words correct, continue, repeat or complain about the previous "
+                "request, carry that request out (as corrected), going on from the screen as it "
+                "is. If they are a new request, do the new one. If they ask for nothing on the "
+                "screen, reply with one done line."), \
+            (f'{before} (then the user said: "{text}")' if unfinished else text)
 
     # --- the loop ----------------------------------------------------------------------
 
@@ -290,7 +327,11 @@ def main(argv=None):
             print(f"  heard ({waited * 1000:.0f} ms after you stopped): {text}", flush=True)
             live.submit(text)
 
-        ears = Ears(args.asr_port, heard, mouth=mouth, language=args.language).start()
+        def speaking():  # SGLive: no action starts while the user speaks
+            agent.hold.set()
+
+        ears = Ears(args.asr_port, heard, started=speaking, ended=agent.hold.clear,
+                    mouth=mouth, language=args.language).start()
         print("Listening: say a task. \"Stop\" stops one. "
               + ("" if mouth is None or not mouth.open_air else
                  "(On the Mac's speakers I cannot hear you while I speak; headphones lift "

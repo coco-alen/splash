@@ -385,13 +385,14 @@ class Ears:
     """Calls `heard(text, seconds_since_speech_ended)` for each utterance, and
     `started()` when someone begins to speak."""
 
-    def __init__(self, port: int, heard, started=None, mouth: Mouth | None = None,
+    def __init__(self, port: int, heard, started=None, ended=None, mouth: Mouth | None = None,
                  language: str | None = None, end_silence: float = 0.55,
                  early: float = 0.24, log=print):
         import numpy
         import sounddevice as sd
         self.np, self.sd = numpy, sd
         self.port, self.heard, self.started = port, heard, started or (lambda: None)
+        self.ended = ended or (lambda: None)  # an utterance closed, with words or without
         self.mouth, self.language, self.log = mouth, language, log
         self.end_blocks = round(end_silence * RATE / BLOCK)
         self.early_blocks = round(early * RATE / BLOCK)
@@ -484,6 +485,7 @@ class Ears:
                         self.heard(text, time.monotonic() - ended)
                     elif box.get("error"):
                         self.log(f"  transcription failed: {box['error']}")
+                self.ended()
                 speech, loud_run, quiet_run, voiced, guess = [], 0, 0, 0, None
 
     def _transcribe(self, samples: bytes, box: dict) -> None:

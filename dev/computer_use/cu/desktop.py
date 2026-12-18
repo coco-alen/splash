@@ -483,9 +483,18 @@ class DesktopAgent:
                 raise Refused(f"no app named {target} is installed on this Mac")
         if name in apps:
             app = apps[name]
-            if app == EDGE and not getattr(self.guard, "edge", False):
-                raise Refused("Microsoft Edge is used only through --edge (its InPrivate "
-                              "window); for the web use Safari or Google Chrome")
+            if app == EDGE:
+                if not (getattr(self.guard, "edge", False) or APPS.everything):
+                    raise Refused("Microsoft Edge is used only through --edge (its InPrivate "
+                                  "window); for the web use Safari or Google Chrome")
+                # The user's Edge holds their signed-in sessions: the agent works in an
+                # InPrivate window of it, which the guard lets it use, and no other.
+                from .do import open_edge_inprivate
+                self.guard.edge = True
+                open_edge_inprivate("about:blank")
+                _until_front(EDGE, min_seconds=0.2)
+                return ("opened a new InPrivate window of Microsoft Edge (only that window may "
+                        "be used): key cmd+l, type the address, key enter")
             for bundle in (app, f"{app} Creator Studio"):  # the iWork apps' bundle names
                 if subprocess.run(["open", "-a", bundle], capture_output=True).returncode == 0:
                     _until_front(app)

@@ -19,6 +19,7 @@ goes on.
 import collections
 import re
 import shlex
+import threading
 import time
 
 from . import control
@@ -55,7 +56,7 @@ SPOKEN = """
 
 
 CHAT = """
-- Not everything the user says is a task: a remark, thinking aloud, a complaint, a question about you or anything that asks for nothing on the screen gets one line, done "a short reply", with no other lines and no actions. Reply in the user's language."""
+- Not everything the user says is a task: a remark, thinking aloud, a question about you or anything that asks for nothing on the screen gets one line, done "a short reply", with no other lines and no actions. Reply in the user's language."""
 
 
 def system_prompt(anywhere: bool, browser: str, spoken: bool = False,
@@ -242,6 +243,27 @@ def layout() -> frozenset:
     return frozenset(out)
 
 
+class Hold:
+    """An event lines wait on while the user is speaking (SGLive: no action starts during
+    speech). `wait_clear` returns when it clears, or after `timeout` at most."""
+
+    def __init__(self):
+        self._clear = threading.Event()
+        self._clear.set()
+
+    def set(self):
+        self._clear.clear()
+
+    def clear(self):
+        self._clear.set()
+
+    def is_set(self) -> bool:
+        return not self._clear.is_set()
+
+    def wait_clear(self, timeout: float) -> None:
+        self._clear.wait(timeout)
+
+
 def _step_off_denied_app() -> None:
     """The user starts the agent from a terminal or VS Code, which is then in front, and
     every key would be refused there (a live session typed cmd+` into Code, refused, until
@@ -357,6 +379,7 @@ class LineAgent(PlanAgent):
         self.actor.check_budget = 256  # ~175 reasoning tokens at the median, up to ~530
         self.expert, self.max_turns, self.lines_per_turn = expert, max_turns, lines_per_turn
         self.conversational = False  # live mode: the user also just talks to it
+        self.hold = Hold()  # set while the user speaks: no line starts until the words are known
         self.expert_wait = 20.0  # seconds a stuck agent waits for the large model's advice
 
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
@@ -717,6 +740,8 @@ class LineAgent(PlanAgent):
                     line = line.replace("\n", "\\n")  # typed line breaks, as the grammar writes them
                     if not self._take(line):
                         continue
+                    if self.hold.is_set():  # the user is speaking: wait for the words
+                        self.hold.wait_clear(8.0)
                     if self.interrupt.is_set():  # a new command: this line does not run
                         ending = ("stopped", "")
                         break
