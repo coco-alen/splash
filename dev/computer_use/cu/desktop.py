@@ -793,7 +793,7 @@ def _blank_textedit() -> bool:
         time.sleep(0.1)
     control.key("escape")
     time.sleep(0.15)
-    control.key("cmd+n")
+    control.key("cmd+n", strict=False)
     time.sleep(0.25)
     return True
 
