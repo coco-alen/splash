@@ -391,6 +391,8 @@ class LineAgent(PlanAgent):
         self._copied_from = ""
         self._read_title = ""
         getattr(self, "_describe_cache", {}).clear()  # this task's sources are sent anew
+        # a CSV the task does not want in Numbers is opened as text (exact, and at once)
+        self.actor.csv_in_textedit = not re.search(r"\b(numbers|spreadsheet)\b", instruction, re.I)
         self.interrupt.clear()
         if self.expert is not None:
             self.expert.calls = 0  # its consults are counted per task

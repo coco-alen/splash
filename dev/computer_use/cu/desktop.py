@@ -500,6 +500,13 @@ class DesktopAgent:
             # A file in the app that opens it by default, when that app is allowed: one line
             # instead of the Open dialog's three to five turns.
             app = _default_app(path)
+            if path.suffix.lower() in (".csv", ".tsv") and getattr(self, "csv_in_textedit", False):
+                # A CSV to read figures from opens in TextEdit: at once, and its text is exact
+                # through Accessibility; Numbers imports it as a new document in 2-3 s and
+                # shows the figures only as pixels (budget_sum, v15p).
+                subprocess.run(["open", "-a", "TextEdit", str(path)], capture_output=True)
+                _until_front("TextEdit", min_seconds=0.3)
+                return f"opened {path.name} in TextEdit (as text)"
             if app in APPS and app != BROWSER:
                 subprocess.run(["open", str(path)], capture_output=True)
                 _until_front(app, min_seconds=0.3)
