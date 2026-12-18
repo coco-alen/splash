@@ -113,8 +113,12 @@ def find(table: Table, target: str, roles=None):
                 # beside its Replace checkbox and button)
             elif have.startswith(want) or (want.startswith(have) and len(have) >= 4):
                 score = 2.0
-            elif want in have:
-                score = 1.0
+            elif want in have and (len(want) >= 4 or re.search(rf"\b{re.escape(want)}\b", have)):
+                score = 1.0  # short words whole: "ac" is not in "subtract" (v15n pressed
+                # Subtract for AC, every time)
+            elif len(want) <= 4 and " " not in want and len(have.split()) == len(want) and \
+                    "".join(w[0] for w in have.split()) == want:
+                score = 1.5  # initials: "AC" is Calculator's "All Clear"
             else:
                 continue
             score += 0.2 if e.enabled else -1.0

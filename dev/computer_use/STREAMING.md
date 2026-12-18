@@ -280,6 +280,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v15k | the blank TextEdit document actually made (cmd+n outside the strict key list) | 15/15 | **3.6 min (median task 10 s)**, 2 consults: the fastest run; textedit_plain 8 s, calc_to_file 16 s, textedit_bold 10 s; largest_csv 53 s the slowest |
 | v15l | a file name other than the task's refused in a Save dialog | 15/15 | 4.0 min (median task 14 s), 1 consult; largest_csv 14 s, calc_to_file 14 s; budget_sum 41 s, textedit_plain 26 s the slowest |
 | v15m | the harness makes a rich-text .txt save plain itself | 14/15 | 9.4 min: textedit_plain failed at 352 s (a full path typed into the Save name field opened Go to Folder; the file was saved as Use.txt, then every line took 3-5 s); the other 14 took 3.6 min (median 11 s) |
+| v15n | a full path typed as a Save dialog's name is refused with the Go to Folder lines | 15/15 | 5.2 min (median task 14 s), 4 consults; textedit_plain 8 s; budget_sum 77 s: press "AC" pressed Subtract ("ac" is in "subtract") every time |
 
 What v13 changed, and why it was faster:
 
