@@ -205,6 +205,22 @@ def layout() -> frozenset:
     return frozenset(out)
 
 
+def _line_end(text: str) -> int:
+    """Where the first command line in `text` ends: its first newline, unless the line is a
+    type line with its quote still open, whose newlines are part of the text (textedit_plain
+    wrote 'type "milk' / 'eggs' / 'bread"' and got one word a turn, v15b). -1: not yet."""
+    first = text.find("\n")
+    if not re.match(r"\s*type\s+\"", text[:first] if first >= 0 else text, re.I):
+        return first
+    quotes = 0
+    for i, ch in enumerate(text):
+        if ch == '"' and (i == 0 or text[i - 1] != "\\"):
+            quotes += 1
+        elif ch == "\n" and quotes % 2 == 0:
+            return i
+    return -1
+
+
 def parse(line: str):
     """(command, args) for a command line, or None for anything else. A click with cmd or
     shift held is ("click", ["mods=cmd", ...])."""
@@ -582,7 +598,11 @@ class LineAgent(PlanAgent):
                 if marker:  # the reply is over: keep what came before the marker
                     pending[0] = pending[0][:marker.start()] + "\n"
                 while "\n" in pending[0] and ending is None:
-                    line, pending[0] = pending[0].split("\n", 1)
+                    cut = _line_end(pending[0])
+                    if cut < 0:
+                        break  # a type line whose text goes on: wait for its closing quote
+                    line, pending[0] = pending[0][:cut], pending[0][cut + 1:]
+                    line = line.replace("\n", "\\n")  # typed line breaks, as the grammar writes them
                     if not self._take(line):
                         continue
                     if self.interrupt.is_set():  # a new command: this line does not run
@@ -606,9 +626,12 @@ class LineAgent(PlanAgent):
             counts["thinking_turns"] += thought
             self.context_tokens = (usage.get("prompt_tokens", 0) +
                                    usage.get("completion_tokens", 0)) or self.context_tokens
-            if ending is None and pending[0].strip() and self._take(pending[0]) and \
-                    not self.interrupt.is_set():
-                ending = self._do(pending[0], ran, report, start_thumb, record, history)
+            # What is left: the last line, or a type line whose quote never closed (then its
+            # lines are taken one by one, as written).
+            for rest in pending[0].split("\n"):
+                if ending is None and rest.strip() and self._take(rest) and \
+                        not self.interrupt.is_set():
+                    ending = self._do(rest, ran, report, start_thumb, record, history)
             seconds.append(took)
             n += 1
             record({"step": f"turn{turn:02d}", "seconds": took, "action": {"lines": ran},
