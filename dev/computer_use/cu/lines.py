@@ -518,7 +518,8 @@ class LineAgent(PlanAgent):
                             f"{wanted[-1]}, not the content: key escape, type the content "
                             f"into the document, then save as {wanted[-1]}")
         if command == "type" and args and re.fullmatch(r"[^/\\\n]+\.txt", args[-1].strip()) \
-                and frontmost()[0] == "TextEdit" and self._rich_text_save():
+                and frontmost()[0] == "TextEdit" and self._rich_text_save() and \
+                not self._make_plain_and_save():
             raise Steer("this Save dialog saves rich text (its format reads Rich Text "
                           "Document), so the file would not be plain text: key escape, key "
                           "cmd+shift+t (Make Plain Text), then key cmd+s again")
@@ -1004,6 +1005,39 @@ class LineAgent(PlanAgent):
         except Exception:
             return False
         return any(e.role == "AXTextField" and e.label == "Find" for e in self.table.elements)
+
+    def _make_plain_and_save(self) -> bool:
+        """The fix the agent was told to make itself, made here: close the rich-text Save
+        dialog, Make Plain Text, open Save again (four turns, every .txt task in v15l).
+        True if a plain-text Save dialog is up now."""
+        try:
+            control.key("escape")
+            time.sleep(0.35)
+            control.key("cmd+shift+t", strict=False)
+            time.sleep(0.35)
+            # a document with formatting asks first: its default button converts
+            if self._sheet_button("OK"):
+                time.sleep(0.3)
+            control.key("cmd+s", strict=False)
+            for _ in range(10):
+                time.sleep(0.15)
+                if self._save_folder():
+                    break
+            return bool(self._save_folder()) and not self._rich_text_save()
+        except Exception:
+            return False
+
+    def _sheet_button(self, title: str) -> bool:
+        """Press the button `title` of the frontmost app's sheet or dialog, if there is one."""
+        try:
+            self.table.read(frontmost()[1])
+        except Exception:
+            return False
+        for element in self.table.elements:
+            if element.role == "AXButton" and element.label.strip() == title:
+                control.click(*element.center)
+                return True
+        return False
 
     def _rich_text_save(self) -> bool:
         """Whether TextEdit's Save dialog is up with its format set to rich text."""
