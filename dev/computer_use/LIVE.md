@@ -183,6 +183,32 @@ utterance's timing. The 1.7B recogniser is no more accurate than the 0.6B here; 
 Omni's transcription endpoint takes no context words, which is where hot-word biasing
 would go.
 
+## SGLive itself, against `cu live` (2026-12-18)
+
+The user asked to copy SGLive if it does better. `sglive/` is its example at 50d5340 with
+one change (the screenshot executor on its own endpoint) and `run_splash.sh`: Splash Omni
+for speech to text, this branch's Splash for the router, and the local model or a hosted
+one for the executor. The same spoken scenario (`cu voicetest`, same clips) was played into
+both (`sglive/tests/splash_voice_ab.py`), both on the local Qwen4-35B:
+
+| | SGLive as shipped | `cu live` |
+|---|---|---|
+| Room with a click twice a second | nothing acted: every utterance stayed partial (its VAD, a fixed level on 128 ms chunks, is reopened by each click); only "Stop" was heard | all requests done; final 0.45 s after the speech |
+| Quiet room: first action after the speech | 0.47-0.81 s | 0.24 s |
+| "Open Calculator and work out 37 x 49" | opened Calculator and stopped there (the router took it for "open an app") | 1,813 in 2.5 s |
+| "Open TextEdit and type a shopping list ..." | opened TextEdit and stopped there | list typed |
+| "No, put apples instead of milk" | one click, then the executor fell over on a literal "click X Y" | list corrected |
+
+SGLive's router and executor are written for a larger model (Qwen3.8-27B, or Claude for the
+screen); with the 35B-A3B they misroute. The hosted executor the user named,
+`deepseek-v4.1-flash:xfast` on Inco, reads screenshots and answers a step in 1.1-1.4 s with
+thinking off, but the workspace allows it 6 requests a minute (half the test calls were
+refused), so it cannot drive a step loop until that limit is raised.
+
+From the user's 04:30 session with `cu live`: the model wrote its commands with no line
+breaks between them for 40 s (cause not found; a normal and a thinking turn both keep
+them in a replay), each refused and written again. Such lines are now split.
+
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 
 Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for
