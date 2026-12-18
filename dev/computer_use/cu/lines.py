@@ -23,9 +23,9 @@ import time
 
 from . import control
 from .control import Refused
-from .desktop import _document_line, windows_text
+from .desktop import _document_line, front_document_text, windows_text
 from .expert import snapshot
-from .guard import BROWSER, SANDBOX, apps_text, frontmost
+from .guard import BROWSER, SANDBOX, apps_text, frontmost, in_sandbox
 from .planner import PlanAgent
 from .session import Session
 from .stream import Streamer
@@ -412,6 +412,15 @@ class LineAgent(PlanAgent):
             # that is not in the task must have been read in full detail first.
             figures = [f for f in re.findall(r"\d[\d.,]*\d", args[-1] if args else "")
                        if sum(c.isdigit() for c in f) >= 3 and f not in self._instruction]
+            if figures and typing_into != "Calculator":
+                # A figure the apps hold exactly (Calculator's display, a document's text) is
+                # no misreading: calc_to_file typed 7006652 right and was sent to read it.
+                try:
+                    exact = {_figure(f) for f in document_figures(
+                        ("Calculator", "TextEdit", "Numbers", "Preview", "Pages"))}
+                except Exception:
+                    exact = set()
+                figures = [f for f in figures if _figure(f) not in exact]
             if figures:
                 raise Steer(f"you are typing figures from the screen ({figures[0]}): bring the "
                             "document they come from to the front and end a turn with read, "
@@ -752,6 +761,11 @@ class LineAgent(PlanAgent):
                 self._read_done, self._read_title = True, title
                 self._read_apps.add(front_owner())  # every app read in, not only the last
                 self._unread = set()
+                # The exact words beside the picture: a folder's sizes, a document's figures
+                # (largest_csv read Finder's Size column three times over, v15a).
+                exact = self._exact_text()
+                if exact:
+                    reply[1]["content"] += exact
             elif re.search(r"\.[A-Za-z0-9]{1,5}$", title) and title != self._read_title:
                 self._unread.add(front_owner())  # an app's document came up since the read
             if stream.same_as_sent(shot) and not full:
@@ -801,6 +815,27 @@ class LineAgent(PlanAgent):
                 "answer": answer, "consults": consults, "frames": stream.frames_sent,
                 "prefill_seconds": round(stream.prefill_seconds, 1), "locates": self.locates,
                 "counts": {**counts, "locates": self.locates}}
+
+    def _exact_text(self) -> str:
+        """What the front window holds, as text: a Finder folder's files with their sizes, or
+        a document's text. Empty when there is nothing to add or it cannot be read."""
+        try:
+            owner = front_owner()
+            if owner == "Finder":
+                from pathlib import Path
+                path = Path(self.guard._finder_path() or "/nonexistent")
+                if not path.is_dir() or not (getattr(self.guard, "anywhere", False) or
+                                             in_sandbox(str(path))):
+                    return ""
+                files = sorted((p for p in path.iterdir() if not p.name.startswith(".")),
+                               key=lambda p: p.name)[:60]
+                shown = [f"{p.name}/" if p.is_dir() else f"{p.name}: {p.stat().st_size:,} bytes"
+                         for p in files]
+                return (f"\nThe Finder window's folder {path}, as the disk holds it (exact):\n"
+                        + ("\n".join(shown) or "(empty)"))
+            return front_document_text(1500)
+        except Exception:  # a read still has its picture
+            return ""
 
     def _settle(self, before: str | None = None):
         """Wait for the last action to take effect, if it has not yet. Before a keyboard line,

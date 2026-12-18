@@ -516,7 +516,7 @@ class DesktopAgent:
                 {"type": "text", "text": f"Task: {instruction}\n\nThe agent's actions:\n" +
                  "\n".join(actions[-30:]) + "\n\n" + windows_text(self.guard) +
                  _document_line(getattr(self.guard, "anywhere", False)) +
-                 _folder_listing(instruction) + "\nThe screen now:"},
+                 _folder_listing(instruction) + front_document_text() + "\nThe screen now:"},
                 image_part(shot.resize((round(self.width * scale), round(self.height * scale)),
                                        Image.LANCZOS)),
             ]},
@@ -816,6 +816,32 @@ def _front_window(shot: Image.Image, width: int, height: int) -> Image.Image | N
         return crop.resize((max(1, round(crop.width / sx)), max(1, round(crop.height / sy))),
                            Image.BILINEAR, reducing_gap=2.0)
     return None
+
+
+def front_document_text(limit: int = 2000) -> str:
+    """The text of the frontmost window's document (a text area: TextEdit, Pages, a mail
+    draft), read through Accessibility: exact where a small screenshot is not (an end check
+    misread "Colorful" as "Colourful" twice, and the agent redid finished work for 35 s)."""
+    import ApplicationServices as AX
+
+    from .axtree import _attr
+    name, pid = frontmost()
+    if name not in APPS or name == BROWSER:
+        return ""
+    window = _attr(AX.AXUIElementCreateApplication(pid), "AXFocusedWindow")
+    queue, seen, end = [window] if window is not None else [], 0, time.monotonic() + 0.3
+    while queue and seen < 400 and time.monotonic() < end:
+        element = queue.pop(0)
+        seen += 1
+        if _attr(element, "AXRole") == "AXTextArea":
+            value = _attr(element, "AXValue")
+            if isinstance(value, str) and value.strip():
+                text = value if len(value) <= limit else value[:limit] + " [...]"
+                return (f"\nThe front window's document text, read from {name} itself (exact: "
+                        f"trust it over the screenshot for spelling):\n\"\"\"\n{text}\n\"\"\"")
+            continue
+        queue.extend(_attr(element, "AXChildren") or [])
+    return ""
 
 
 def _installed_app(name: str) -> str | None:
