@@ -14,6 +14,9 @@ def main():
     if sys.argv[1:2] == ["do"]:  # one instruction on the real desktop (cu/do.py)
         from .do import main as do
         sys.exit(do(sys.argv[2:]))
+    if sys.argv[1:2] == ["voicetest"]:  # spoken commands in place of the microphone
+        from .voicetest import run
+        sys.exit(run(sys.argv[2:]))
     if sys.argv[1:2] == ["live"]:  # task after task, in one session (cu/live.py)
         from .live import main as live
         sys.exit(live(sys.argv[2:]))

@@ -126,6 +126,32 @@ Heard: many breaths, a timbre that changed from sentence to sentence, too slow. 
 - Tried and not taken: the 1.7B CustomVoice model (pitch spread 56-65 Hz, slower to make);
   a "speak quickly" style (raised Ryan's pitch to about 220 Hz).
 
+## The voice loop (2026-12-18, after the first spoken sessions; SGLive's design)
+
+What went wrong when the user talked to it: "Uh huh" became a task; a complaint about
+the last task ("我还是这个任务啊") was answered as small talk; actions started while the
+user was still speaking; VS Code, where it is started from, was in front and took every
+key; Calculator's history sidebar held the keyboard focus. Now, as in SGLive:
+
+- **Hold while the user speaks.** When the microphone hears speech, the next line waits
+  (up to 30 s) until the words are known: a filler lets the task go on, a stop word stops
+  it, anything else stops it and becomes the next request.
+- **Fillers ignored**: uh huh, okay, 嗯, 好的, 啊哈哈 (what the recogniser makes of "uh huh").
+- **The previous request goes with the new words**, with how it ended (or that these
+  words just stopped it): a correction, a repeat or a complaint carries it on; a remark
+  or a question about the agent gets one spoken line.
+- **A lone "No," or "不对，"** waits 1.2 s for the rest of the sentence after the pause.
+- Before a task, Finder comes forward if a denied app (VS Code, a terminal) is in front;
+  Calculator's sidebar is hidden when it holds the focus; with --all-apps, Edge opens an
+  InPrivate window.
+
+`cu voicetest` checks all this without a microphone: spoken clips go into the microphone
+code in real time and `cu live` acts on the desktop. Last run: a command answered in 5 s;
+a sentence with a pause in it joined into one task; "uh huh" ignored while a task ran; "No,
+put apples instead of milk" stopped the task before it typed and changed the list; every
+transcript ready at the end of the speech. The 1.7B recogniser was no more accurate than
+the 0.6B on ten English and Chinese commands and slower, so 0.6B stays.
+
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 
 Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for
