@@ -11,6 +11,7 @@ sent back and the agent continues.
 
 import io
 import json
+import re
 import subprocess
 import tempfile
 import time
@@ -472,6 +473,7 @@ class DesktopAgent:
     def _open(self, target: str) -> str:
         """open_app: an allowed app by name, or a folder inside cu-sandbox in Finder."""
         apps = {a.lower(): a for a in set.__iter__(APPS) if a != BROWSER}
+        target = re.sub(r"^\s*-a\s+", "", target).strip().strip('"')  # the shell's open -a "App"
         name = target.lower().removesuffix(".app").strip()
         if name not in apps and APPS.everything and "/" not in target:
             installed = _installed_app(target.removesuffix(".app").strip())
