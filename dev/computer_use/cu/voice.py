@@ -18,6 +18,7 @@ cuts it off.
 import io
 import json
 import queue
+import re
 import subprocess
 import threading
 import time
@@ -381,6 +382,11 @@ class Mouth:
                 time.sleep(0.15)  # the device's own buffer
 
 
+# Words that open a correction and are often followed by a pause ("No, ... ", "不对，...").
+LEAD_IN = re.compile(r"^(no|nope|actually|hmm,? no|not that|不对|不是|错了|不)[.,!?。，！？]*$",
+                     re.I)
+
+
 class Ears:
     """Calls `heard(text, seconds_since_speech_ended)` for each utterance, and
     `started()` when someone begins to speak."""
@@ -424,12 +430,19 @@ class Ears:
         speech: list[bytes] = []
         loud_run = quiet_run = voiced = 0
         guess = None  # (thread, result box, blocks transcribed) started at the first pause
+        lead_in, lead_until = "", 0.0  # a lone "No," held for what follows it
         silent_since = time.monotonic()
         warned = False
         while not self._stop.is_set():
             try:
-                block = self._blocks.get(timeout=0.5)
+                block = self._blocks.get(timeout=0.1)
             except queue.Empty:
+                block = None
+            if lead_in and not speech and time.monotonic() > lead_until:
+                self.heard(lead_in, 1.2)  # nothing followed: "No." on its own
+                self.ended()
+                lead_in = ""
+            if block is None:
                 continue
             level = self.level = self._loud(block)
             if level > 1:
@@ -481,6 +494,13 @@ class Ears:
                         guess[0].join()
                         box = guess[1]
                     text = box.get("text", "")
+                    if text and lead_in:  # what follows a pause after "No," belongs to it
+                        text, lead_in = f"{lead_in} {text}", ""
+                    if text and LEAD_IN.match(text.strip()) and not lead_in:
+                        # a lone "No." or "不对。": wait a moment for the rest of the sentence
+                        lead_in, lead_until = text.strip(), time.monotonic() + 1.2
+                        speech, loud_run, quiet_run, voiced, guess = [], 0, 0, 0, None
+                        continue
                     if text:
                         self.heard(text, time.monotonic() - ended)
                     elif box.get("error"):
