@@ -64,6 +64,11 @@ STOP = re.compile(
     r"\W*)+$|\bstop (?:it|that|now)\b|停下来|急停", re.I)
 
 
+# Words that open a correction of what was just asked: a new turn, not more of the sentence.
+CORRECTION = re.compile(r"^\W*(no\b|nope\b|not\b|wait\b|actually\b|i mean\b|i said\b|不对|不是|错了|"
+                        r"等等|我是说|我说的是)", re.I)
+
+
 def is_filler(text: str) -> bool:
     words = re.sub(r"[^\w\s]", " ", text.lower()).split()
     if not words:
@@ -131,6 +136,7 @@ class Live:
         self.revising = None  # the request a new utterance interrupted
         self.said: list[tuple[str, str]] = []  # (words, how it went), the conversation
         self.spec = None  # words a task was started on at a pause, not final yet
+        self.piece = None  # (words, when they ended) of the last utterance, for stitching
         self.discard = False  # the running task began on half a sentence: drop it
 
     # --- commands in ---------------------------------------------------------------
@@ -159,14 +165,29 @@ class Live:
         self.agent.hold.set()
         self.commands.put((text, True))
 
-    def submit(self, text: str) -> None:
+    def submit(self, text: str, timing: dict | None = None) -> None:
         """A command from the keyboard or the microphone, final. It stops the task running."""
         text = " ".join(text.split())
         spec, self.spec = self.spec, None
+        now = time.monotonic()
+        if timing and text and not is_filler(text):
+            # A sentence said with pauses arrives in pieces ("...a shopping list." "Milk."
+            # "Eggs." "And bread."): words begun within 1.5 s of the last piece's end go on
+            # with it, and the task starts again on the whole sentence.
+            began = now - timing.get("wait_s", 0) - timing.get("speech_s", 0)
+            going_on = self.piece and began - self.piece[1] < 1.5 and not is_stop(text) \
+                and not is_stop(self.piece[0]) and not CORRECTION.match(text)
+            if going_on:
+                text = f"{self.piece[0]} {text}"
+                if self.busy.is_set() and spec is None:
+                    self.discard = True  # the task begun on the first pieces: void
+                    self.agent.interrupt.set()
+                    spec = ""  # (handled: not a revision of that task)
+            self.piece = (text, now - timing.get("wait_s", 0))
         if spec is not None and text and same_words(spec, text):
             self.agent.hold.clear()  # the task already begun was begun on these words
             return
-        if spec is not None:  # the sentence went on (or came to nothing): that start is void
+        if spec:  # the sentence went on (or came to nothing): that start is void
             self.discard = True
             self.agent.interrupt.set()
         self.agent.hold.clear()  # the words are known: lines may run again
@@ -433,7 +454,7 @@ def main(argv=None):
                                     "floor": round(ears.floor)}, ensure_ascii=False) + "\n")
             if mouth is not None and not is_filler(text):
                 mouth.tick()
-            live.submit(text)
+            live.submit(text, timing)
 
         def speaking():  # SGLive: no action starts while the user speaks
             agent.hold.set()
