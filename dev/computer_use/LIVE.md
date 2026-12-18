@@ -152,6 +152,37 @@ put apples instead of milk" stopped the task before it typed and changed the lis
 transcript ready at the end of the speech. The 1.7B recogniser was no more accurate than
 the 0.6B on ten English and Chinese commands and slower, so 0.6B stays.
 
+## The voice loop, second pass (2026-12-18): from SGLive's and Open Skydive's code
+
+The user's verdict on the first pass: too rigid (one misheard word and the request fails)
+and seconds of waiting after speaking. Read: `sglang-omni/examples/sglive/gateway`
+(`server.py`, `router.py`, `memory.py`) and `open-skydive/src/openskydive` (`audio/vad.py`,
+`audio/voice.py`, `audio/utterance.py`, `brain/prompt.py`, `instant.py`).
+
+| What they do | What changed here |
+|---|---|
+| SGLive: transcription and the first step start at 0.25 s of silence, committed at 0.6 s. Skydive: the planner starts on a partial transcript and the final one upgrades it | the task is opened at the first 0.2 s pause, its lines held until the words are final (0.45 s); if the sentence goes on it is dropped for the whole sentence |
+| Skydive: energy VAD in dB over an adaptive floor, 500 ms hangover; push-to-talk by default | a block is voice only 12 dB over the room and above an eighth of the utterance's own loudness; one loud block in the closing silence does not reopen it; `--push-to-talk` (right Option) ends on release |
+| SGLive: "names can be misheard and noise can turn into stray words"; Skydive: "User said (latest last): a \| b \| c" | the model gets the last five utterances with how each went, and a note to read odd words by their sound against the conversation and the screen |
+| SGLive: fillers routed to ignore; stop words act on the partial | fillers and stops by their words, not exact phrases; "stop" in a partial transcript stops at once |
+
+Measured (spoken clips, room noise with a loud click twice a second):
+
+| | before | now |
+|---|---|---|
+| Final transcript after the true end of speech | 4.1 s, and three of five utterances never closed (each click reopened them) | 0.43-0.48 s |
+| First action after the end of speech (Calculator request) | 1.2 s at best | 0.24 s |
+| "I mean cat ladder" after "search Calculator" | searched "cat ladder" | read as "calculator" |
+| "wireless year buds", "divide that by tree", "right hello world" | taken as said, or nothing | earbuds, by three, type hello world |
+| "...a shopping list: milk, eggs and bread" said with pauses | n/a (0.55 s end) | five pieces stitched into one request (pieces begun within 1.5 s of the last) |
+
+Also: Finder comes forward only when a key would go to a denied app (it cost every task a
+frame); Edge's InPrivate window is raised if open, else opened without 9 s of fixed
+waits; a soft tick when an utterance is taken; `voice.jsonl` in the run folder has each
+utterance's timing. The 1.7B recogniser is no more accurate than the 0.6B here; Splash
+Omni's transcription endpoint takes no context words, which is where hot-word biasing
+would go.
+
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 
 Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for
