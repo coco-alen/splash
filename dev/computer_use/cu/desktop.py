@@ -479,6 +479,8 @@ class DesktopAgent:
                 apps[name] = installed
             elif installed:
                 raise Refused(f"{installed} is never used by this agent")
+            elif not Path(target).suffix and not Path(target).expanduser().exists():
+                raise Refused(f"no app named {target} is installed on this Mac")
         if name in apps:
             app = apps[name]
             if app == EDGE and not getattr(self.guard, "edge", False):

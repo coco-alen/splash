@@ -761,6 +761,15 @@ class LineAgent(PlanAgent):
             if self._steered and steer_free < 5:
                 nudges += 1  # a refusal that taught the way costs no turn of the task's
                 steer_free += 1
+            prose = MARKER.split(content)[0].strip()
+            if not ran and ending is None and prose and self.say is not None and \
+                    not any((parse(re.sub(r"^\d+\.\s*", "", h.split(" -> ")[0])) or ("",))[0]
+                            not in ("done", "look", "read", "expect", "help", "fail", "say",
+                                    "wait") for h in history):
+                # Spoken to, it answered in words and has done nothing: that is its reply
+                # (a live session wrote "I'm ready..." 34 times to "let me try this agent").
+                answer, status = prose.splitlines()[0][:300], "success"
+                break
             if not ran and ending is None and not thought and nudges < 4:
                 # Words instead of commands (Qwen4 at times narrates every other turn): ask
                 # again at once; nothing ran, so the screen it saw is still the screen.
