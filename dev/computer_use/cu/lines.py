@@ -856,7 +856,14 @@ class LineAgent(PlanAgent):
                          for p in files]
                 return (f"\nThe Finder window's folder {path}, as the disk holds it (exact):\n"
                         + ("\n".join(shown) or "(empty)"))
-            return front_document_text(1500)
+            text = front_document_text(1500)
+            if text or owner not in ("Numbers", "Preview", "Pages", "Keynote"):
+                return text
+            # A table or a PDF has no text area: its figures, as the app holds them
+            # (budget_sum read Numbers' table five times over, v15c).
+            figures = document_figures((owner,))
+            return ("\nThe figures this " + owner + " document holds, in order, as the app "
+                    "itself has them (exact): " + ", ".join(figures)) if figures else ""
         except Exception:  # a read still has its picture
             return ""
 
