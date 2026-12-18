@@ -305,7 +305,9 @@ def _line_end(text: str) -> int:
 def parse(line: str):
     """(command, args) for a command line, or None for anything else. A click with cmd or
     shift held is ("click", ["mods=cmd", ...])."""
-    line = MARKER.split(line)[0].strip().strip("`")
+    line = MARKER.split(line)[0].strip()
+    if len(line) > 1 and line[0] == line[-1] == "`":  # a line in markdown code quotes
+        line = line.strip("`").strip()  # (not the last ` of key cmd+`)
     # right-click, double_click, double click: the commands right and double
     line = re.sub(r"^(right|double)\s*[-_ ]\s*click\b", r"\1", line, flags=re.I)
     held = MODCLICK.match(line)

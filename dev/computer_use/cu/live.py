@@ -29,6 +29,12 @@ from .runner import Run
 
 MODEL = "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_M"
 REPO = Path(__file__).resolve().parents[3]
+# Said with every request: the desktop is cluttered with what earlier requests left, and
+# without it the model started a Calculator task with cmd+` and clicks on the window
+# under Edge (cu voicetest).
+HOW = ('Start with open "App name" to bring the app the request needs to the front (it '
+       "opens it if needed), then use its keys; click by label, not by X Y, unless nothing "
+       "else works.")
 # Backchannels: heard while the agent works, they are not requests (SGLive ignores them).
 FILLERS = {"uh", "um", "uh huh", "mm", "mhm", "hmm", "ok", "okay", "yeah", "yes", "right",
            "sure", "alright", "all right", "good", "nice", "cool", "thanks", "thank you",
@@ -189,14 +195,14 @@ class Live:
             before, unfinished = self.last[0], self.last[1] != "success"
             how = f"it ended: {self.last[1]}" + (f", {self.last[2]}" if self.last[2] else "")
         else:
-            return f"The user says: {text}", text
+            return f"The user says: {text}\n{HOW}", text
         self.revising = None
         return (f'The previous request was: "{before}" ({how}).\n'
                 f"The user now says: {text}\n"
                 "If these words correct, continue, repeat or complain about the previous "
                 "request, carry that request out (as corrected), going on from the screen as it "
                 "is. If they are a new request, do the new one. If they ask for nothing on the "
-                "screen, reply with one done line."), \
+                "screen, reply with one done line.\n" + HOW), \
             (f'{before} (then the user said: "{text}")' if unfinished else text)
 
     # --- the loop ----------------------------------------------------------------------
