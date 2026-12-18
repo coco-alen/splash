@@ -41,15 +41,17 @@ HOW = ('Start with open "App name" to bring the app the request needs to the fro
 # With the conversation and this note Qwen4 reads "wireless year buds" as earbuds and "divide
 # that by tree" as by three; with the newest words alone it did nothing useful.
 SPEECH_NOTE = (
-    "These are speech transcripts: a word may be misheard as other words that sound like it, "
-    "and noise adds stray words. Read the newest words against what was said before and what "
-    "the screen shows, and take the reading that makes sense there. An odd phrase, above all "
-    'after "I mean" or "I said", is usually a word of the conversation or on the screen said '
-    "again and misheard: say it aloud in your head and pick the word it sounds like (\"cat "
-    'ladder" after a request about a calculator is "calculator"). If the newest words correct, '
-    "continue, repeat or complain about an earlier request, carry that request out as "
-    "corrected, from the screen as it is; if they are a new request, do it; if they ask for "
-    "nothing on the screen, reply with one done line.")
+    "These are speech transcripts: a word may be misheard as other words that sound like it "
+    "(the same thing said twice can come out as \"cat letter\", \"cat later\" and \"cat "
+    "ladder\"), and noise adds stray words. Read the newest words against what was said "
+    "before and what the screen shows, and take the reading that makes sense there; when the "
+    "user repeats a request in other words, it is the same request. If the newest words "
+    "correct, continue or repeat an earlier request, carry that request out as corrected, from "
+    "the screen as it is. A complaint (\"what are you doing\", \"you didn't do it\") means "
+    "the last request is still not done: do it now, another way; never apologise, and never "
+    "say you will wait. Words that break off (\"open the browser and\") are the start of a "
+    "request: do the part that is clear. If they are a new request, do it; only if they ask "
+    "for nothing on the screen, reply with one done line.")
 # Backchannels are not requests (SGLive routes them to "ignore"): an utterance made only
 # of these words is dropped, however they are strung together ("Okay. Uh.", "嗯好的").
 FILLER_WORDS = {"uh", "um", "er", "erm", "ah", "oh", "eh", "huh", "mm", "mhm", "hmm", "hm",
@@ -283,10 +285,14 @@ class Live:
         self.session.append([{"role": "assistant", "content": closing},
                              {"role": "user", "content": told + " Wait for the next task."}],
                             prefill=True)
-        self.say(answer if status == "success" and answer else
-                 {"success": "Done.", "stopped": "Stopped.",
-                  "out of turns": "I could not finish that."}.get(status, "That did not work."),
-                 "done")
+        acted = any(not str(entry.get("step", "")).startswith(("turn", "check"))
+                    for entry in trace)
+        if status == "stopped" or (status == "success" and not answer and not acted):
+            pass  # stopped by the user's own words, or nothing done and nothing to say
+        else:
+            self.say(answer if status == "success" and answer else
+                     {"success": "Done.", "out of turns": "I could not finish that."}
+                     .get(status, "That did not work."), "done")
         self.log(f"  => {status} in {wall:.0f} s, {outcome['steps']} turns"
                  + (f": {answer}" if answer else ""))
         return outcome

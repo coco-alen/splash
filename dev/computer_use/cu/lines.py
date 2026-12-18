@@ -286,6 +286,55 @@ def _step_off_denied_app(guard=None) -> None:
             return
 
 
+_STARTS = re.compile(r'(?:key\s+\S|type\s+"|click\s+["\d]|open\s+"|press\s+"|double\s+["\d]|'
+                     r'right\s+["\d]|scroll\s+\w|read\s+"|expect\s+"|say\s+"|fail\s+"|'
+                     r'help\s+"|done\b|look\b|wait\b)', re.I)
+
+
+def split_glued(line: str) -> list[str]:
+    """The commands in a line the model wrote without line breaks between them
+    ('key cmd+ltype "cat ladder"key enterwait 3look "results"': a live session got such
+    lines for 40 s, each refused as an unknown key and written again). A command word
+    outside quotes, after text that is itself a command, starts a new line. A line that is
+    one command comes back as it is."""
+    if not parse(line):
+        return [line]
+    parts, start, quoted, i = [], 0, False, 0
+    while i < len(line):
+        ch = line[i]
+        if ch == '"' and (i == 0 or line[i - 1] != "\\"):
+            quoted = not quoted
+        elif not quoted and i > start and _STARTS.match(line, i) and \
+                (not line[i - 1].isalnum() or not line[i - 1].isascii()
+                 or _glued_at(line, start, i)):
+            head = line[start:i].strip()
+            if head and parse(head) and parse(head)[1] != [] or head.lower() in ("look", "wait"):
+                parts.append(head)
+                start = i
+        i += 1
+    parts.append(line[start:].strip())
+    return [p for p in parts if p] if len(parts) > 1 else [line]
+
+
+def _glued_at(line: str, start: int, i: int) -> bool:
+    """A command word run on to the end of the command before it ("cmd+ltype", "enterwait",
+    "49key"): what stands before it must be a whole command without it."""
+    head = line[start:i].strip()
+    parsed = parse(head)
+    if not parsed:
+        return False
+    command, args = parsed
+    if command == "key":  # the key before must be a real one: "cmd+l", "enter"
+        from .control import normalize_combo
+        try:
+            normalize_combo(" ".join(args), strict=False)
+            return True
+        except Exception:
+            return False
+    return command in ("click", "double", "right", "wait", "scroll") and bool(args) and \
+        args[-1][-1:].isdigit()
+
+
 def _line_end(text: str) -> int:
     """Where the first command line in `text` ends: its first newline, unless the line is a
     type line with its quote still open, whose newlines are part of the text (textedit_plain
@@ -757,15 +806,17 @@ class LineAgent(PlanAgent):
                     line = line.replace("\n", "\\n")  # typed line breaks, as the grammar writes them
                     if not self._take(line):
                         continue
-                    if self.interrupt.is_set():  # a new command: this line does not run
-                        ending = ("stopped", "")
-                        break
-                    if first_line_at is None:
-                        first_line_at = time.monotonic()
-                    ending = self._do(MARKER.split(line)[0], ran, report, start_thumb, record,
-                                      history)
-                    if len(ran) >= self.lines_per_turn and ending is None:
-                        ending = ("look", "")
+                    for line in split_glued(MARKER.split(line)[0]):
+                        if self.interrupt.is_set():  # a new command: this line does not run
+                            ending = ("stopped", "")
+                            break
+                        if first_line_at is None:
+                            first_line_at = time.monotonic()
+                        ending = self._do(line, ran, report, start_thumb, record, history)
+                        if len(ran) >= self.lines_per_turn and ending is None:
+                            ending = ("look", "")
+                        if ending is not None:
+                            break
                 return ending is None and not marker
 
             began = time.monotonic()
@@ -781,9 +832,9 @@ class LineAgent(PlanAgent):
             # What is left: the last line, or a type line whose quote never closed (then its
             # lines are taken one by one, as written).
             for rest in pending[0].split("\n"):
-                if ending is None and rest.strip() and self._take(rest) and \
-                        not self.interrupt.is_set():
-                    ending = self._do(rest, ran, report, start_thumb, record, history)
+                for rest in split_glued(rest) if rest.strip() and self._take(rest) else []:
+                    if ending is None and not self.interrupt.is_set():
+                        ending = self._do(rest, ran, report, start_thumb, record, history)
             seconds.append(took)
             n += 1
             record({"step": f"turn{turn:02d}", "seconds": took, "action": {"lines": ran},
