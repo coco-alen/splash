@@ -273,6 +273,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v15d | a read in Numbers or Preview gets the document's figures | 15/15 | 4.8 min (median task 13 s), 3 consults; budget_sum still 73 s and largest_csv 45 s, both sent to read what they had typed right |
 | v15e | a source's exact contents go in with the frame that first shows it, as a read | 14/15 | 7.6 min, 9 consults: largest_csv 14 s (45 in v15d), calc_to_file 19 s; budget_sum failed (CSV opened in TextEdit, its right total refused four times by the read check), finder_sort_pngs 78 s and finder_backup 32 steps (the model's own Finder confusion) |
 | v15f | figures an app holds exactly satisfy the read checks (Calculator's input too) | 15/15 | 5.0 min (median task 14 s), 2 consults; budget_sum 55 s with no read refusal (it waited on Numbers' CSV import), finder_backup 74 s |
+| v15g | a loop runs the end check (at most twice a task) | 14/15 | 4.2 min (median task 14 s), 2 consults; the loop check ended preview_export_jpeg (12 s) and textedit_bold, which it wrongly judged complete (bold read off the screenshot) |
 
 What v13 changed, and why it was faster:
 
