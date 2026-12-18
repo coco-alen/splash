@@ -17,6 +17,7 @@ pushing the pointer into the top-left corner stops the task at once.
 
 import argparse
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -35,13 +36,53 @@ REPO = Path(__file__).resolve().parents[3]
 HOW = ('Start with open "App name" to bring the app the request needs to the front (it '
        "opens it if needed), then use its keys; click by label, not by X Y, unless nothing "
        "else works.")
-# Backchannels: heard while the agent works, they are not requests (SGLive ignores them).
-FILLERS = {"uh", "um", "uh huh", "mm", "mhm", "hmm", "ok", "okay", "yeah", "yes", "right",
-           "sure", "alright", "all right", "good", "nice", "cool", "thanks", "thank you",
-           "嗯", "嗯嗯", "啊", "哦", "噢", "好", "好的", "嗯好的", "行", "可以", "对", "是",
-           "谢谢", "明白", "知道了", "啊哈", "啊哈哈", "哈哈", "嗯哼", "呃", "额", "嗯嗯嗯"}
-STOP_WORDS = {"stop", "stop it", "stop that", "cancel", "wait", "hold on", "never mind",
-              "停", "停下", "停止", "等一下", "等等", "算了", "别动", "取消"}
+# How the model is to read what was said (SGLive: "names can be misheard and noise can turn
+# into stray words"; Open Skydive gives its planner the last utterances, not one instruction).
+# With the conversation and this note Qwen4 reads "wireless year buds" as earbuds and "divide
+# that by tree" as by three; with the newest words alone it did nothing useful.
+SPEECH_NOTE = (
+    "These are speech transcripts: a word may be misheard as other words that sound like it, "
+    "and noise adds stray words. Read the newest words against what was said before and what "
+    "the screen shows, and take the reading that makes sense there. An odd phrase, above all "
+    'after "I mean" or "I said", is usually a word of the conversation or on the screen said '
+    "again and misheard: say it aloud in your head and pick the word it sounds like (\"cat "
+    'ladder" after a request about a calculator is "calculator"). If the newest words correct, '
+    "continue, repeat or complain about an earlier request, carry that request out as "
+    "corrected, from the screen as it is; if they are a new request, do it; if they ask for "
+    "nothing on the screen, reply with one done line.")
+# Backchannels are not requests (SGLive routes them to "ignore"): an utterance made only
+# of these words is dropped, however they are strung together ("Okay. Uh.", "嗯好的").
+FILLER_WORDS = {"uh", "um", "er", "erm", "ah", "oh", "eh", "huh", "mm", "mhm", "hmm", "hm",
+                "ok", "okay", "yeah", "yep", "yes", "right", "sure", "alright", "all", "so",
+                "well", "good", "nice", "cool", "great", "thanks", "thank", "you", "i", "see",
+                "got", "it", "ha", "haha"}
+FILLER_CHARS = "嗯啊哦噢呃额好的行对是哈哼呀吧嘛啦哎唉喔谢明白知道了可以"
+# Stopping early is the safe direction: whole-utterance stop words (repeats too), or a clear
+# phrase anywhere in what was said (after SGLive's STOP_WORDS).
+STOP = re.compile(
+    r"^\W*(?:(?:stop|halt|cancel|wait|hold on|never ?mind|停|停下|停止|别动|等等|等一下|算了|取消)"
+    r"\W*)+$|\bstop (?:it|that|now)\b|停下来|急停", re.I)
+
+
+def is_filler(text: str) -> bool:
+    words = re.sub(r"[^\w\s]", " ", text.lower()).split()
+    if not words:
+        return True
+    latin = [w for w in words if w.isascii()]
+    rest = "".join(w for w in words if not w.isascii())
+    return all(w in FILLER_WORDS for w in latin) and not rest.strip(FILLER_CHARS)
+
+
+def is_stop(text: str) -> bool:
+    return bool(STOP.search(text.strip()))
+
+
+def same_words(a: str, b: str) -> bool:
+    def norm(t):
+        return re.sub(r"[^\w]", "", t.lower())
+    return norm(a) == norm(b)
+
+
 IDLE_FRAME_GAP = 2.0  # seconds between frames while no task runs
 REBASE_TOKENS = 14000  # the session is rebuilt past this length, between tasks
 REBASE_IDLE_FRAMES = 10  # or after this many frames read in while idle
@@ -88,27 +129,60 @@ class Live:
         self.current = None  # the request running now
         self.last = None  # (request, status, answer) of the last one finished
         self.revising = None  # the request a new utterance interrupted
+        self.said: list[tuple[str, str]] = []  # (words, how it went), the conversation
+        self.spec = None  # words a task was started on at a pause, not final yet
+        self.discard = False  # the running task began on half a sentence: drop it
 
     # --- commands in ---------------------------------------------------------------
 
-    def submit(self, text: str) -> None:
-        """A command from the keyboard or the microphone. It stops the task running."""
+    def partial(self, text: str) -> None:
+        """Words so far, while the user still speaks: only "stop" acts on them."""
+        if is_stop(text) and self.busy.is_set() and self.spec is None:
+            self.agent.interrupt.set()
+
+    def maybe(self, text: str) -> None:
+        """The words at a short pause, before they are final (Open Skydive starts on a
+        partial; SGLive computes the first step during the silence). The task is opened and
+        the model writes its first lines, but the hold keeps every line from running until
+        `submit` confirms the words, about a quarter second later; if the user goes on
+        speaking, the task is dropped for the whole sentence."""
         text = " ".join(text.split())
+        if not text or is_filler(text):
+            return
+        if is_stop(text):
+            if self.busy.is_set():
+                self.agent.interrupt.set()
+            return
+        if self.busy.is_set() or not self.commands.empty() or self.spec is not None:
+            return  # something runs: the final words decide what happens to it
+        self.spec, self.discard = text, False
+        self.agent.hold.set()
+        self.commands.put((text, True))
+
+    def submit(self, text: str) -> None:
+        """A command from the keyboard or the microphone, final. It stops the task running."""
+        text = " ".join(text.split())
+        spec, self.spec = self.spec, None
+        if spec is not None and text and same_words(spec, text):
+            self.agent.hold.clear()  # the task already begun was begun on these words
+            return
+        if spec is not None:  # the sentence went on (or came to nothing): that start is void
+            self.discard = True
+            self.agent.interrupt.set()
         self.agent.hold.clear()  # the words are known: lines may run again
         if not text:
             return
-        bare = text.lower().strip(" .!?。！？，,、~")
-        if bare in FILLERS or bare.replace(",", "").replace("，", "") in FILLERS:
-            self.log(f"  (\"{text}\": a filler, not a request; ignored)")
+        if is_filler(text):
+            self.log(f"  (\"{text}\": not a request; ignored)")
             return
-        if self.busy.is_set():
+        if self.busy.is_set() and spec is None:
             self.agent.interrupt.set()
             self.revising = self.current  # what was running: the new words may revise it
-        if bare in STOP_WORDS:
+        if is_stop(text):
             if not self.busy.is_set():
                 self.log("  (nothing is running)")
             return
-        self.commands.put(text)
+        self.commands.put((text, False))
 
     # --- the session ---------------------------------------------------------------
 
@@ -137,7 +211,7 @@ class Live:
 
     # --- one task --------------------------------------------------------------------
 
-    def task(self, text: str) -> dict:
+    def task(self, text: str, speculative: bool = False) -> dict:
         self.done += 1
         n, trace = self.done, []
 
@@ -161,6 +235,14 @@ class Live:
             self.busy.clear()
         status, answer = outcome["status"], outcome.get("answer") or ""
         wall = time.time() - started
+        if self.discard:  # begun on half a sentence; the whole one is next in the queue
+            self.discard = False
+            self.session.append([{"role": "assistant", "content": "(not started)"},
+                                 {"role": "user", "content": "The user had not finished "
+                                  "speaking; what they said in full comes next."}],
+                                prefill=True)
+            self.log("  (the sentence went on; starting again on all of it)")
+            return outcome
         self.run.record({"kind": "task", "id": f"task{n:02d}", "level": 0, "instruction": text,
                          "success": status == "success",
                          "why": "the agent's own verdict (no judge)", "claimed": status,
@@ -169,6 +251,9 @@ class Live:
                          "counts": outcome.get("counts", {}), "trace": trace})
         self.notes.append(f'- "{text}": {status}' + (f" ({answer})" if answer else ""))
         self.last = (text, status, answer)
+        self.said = (self.said + [(text, {"success": "done", "stopped": "stopped by the user"}
+                                   .get(status, status) + (f": {answer}" if answer else ""))]
+                     )[-5:]
         # The session goes on: close the task in it, so the next one starts clean.
         closing = {"success": f'done "{answer}"', "stopped": "(stopped)"}.get(status, "(ended)")
         told = {"success": "That task is finished.",
@@ -186,24 +271,25 @@ class Live:
         return outcome
 
     def _opening(self, text: str) -> tuple[str, str]:
-        """The new words with the request before them (SGLive keeps the session's requests in
-        memory): "still that task", "no, Edge" or "it did not work" refer to it."""
-        unfinished = True  # the new words most likely go on with it
+        """What the model gets for a request: the conversation so far, oldest first, with how
+        each request went, and the newest words (Open Skydive: "User said (latest last)";
+        SGLive: the session memory). Also the instruction the agent's own checks go by: the
+        newest words, joined to the request they most likely go on with when that one was
+        stopped or did not succeed."""
+        said = list(self.said)
+        before, unfinished = None, False
         if self.revising:
-            before, how = self.revising, "it was running and these words stopped it"
+            before, unfinished = self.revising, True
+            said.append((self.revising, "was running; the newest words stopped it"))
         elif self.last:
             before, unfinished = self.last[0], self.last[1] != "success"
-            how = f"it ended: {self.last[1]}" + (f", {self.last[2]}" if self.last[2] else "")
-        else:
-            return f"The user says: {text}\n{HOW}", text
         self.revising = None
-        return (f'The previous request was: "{before}" ({how}).\n'
-                f"The user now says: {text}\n"
-                "If these words correct, continue, repeat or complain about the previous "
-                "request, carry that request out (as corrected), going on from the screen as it "
-                "is. If they are a new request, do the new one. If they ask for nothing on the "
-                "screen, reply with one done line.\n" + HOW), \
-            (f'{before} (then the user said: "{text}")' if unfinished else text)
+        lines = "".join(f'- "{words}" ({how})\n' for words, how in said[-5:])
+        opening = ("What the user has said (speech transcripts, oldest first):\n"
+                   f'{lines}- "{text}" (now)\n{SPEECH_NOTE}\n{HOW}')
+        instruction = f'{before} (then the user said: "{text}")' if before and unfinished \
+            else text
+        return opening, instruction
 
     # --- the loop ----------------------------------------------------------------------
 
@@ -222,11 +308,15 @@ class Live:
                 continue
             while not until_empty and not self.commands.empty():
                 text = self.commands.get()  # several typed while busy: the last one counts
+            text, speculative = text if isinstance(text, tuple) else (text, False)
+            if speculative and self.spec is None and self.discard:
+                self.discard = False  # the sentence went on before this even started
+                continue
             while control.aborted():  # the pointer is still in the stop corner
                 time.sleep(0.5)
-            self.log(f"> {text}")
+            self.log(f"> {text}" + ("  (starting at the pause)" if speculative else ""))
             try:
-                self.task(text)
+                self.task(text, speculative)
             except Exception as error:  # a task lost is not the session lost
                 self.log(f"  => failed: {error}")
                 self.busy.clear()
@@ -271,6 +361,9 @@ def main(argv=None):
     p.add_argument("--speech-speed", type=float, default=1.8,
                    help="how much faster than the model speaks the voice plays, pitch kept "
                         "(default 1.8)")
+    p.add_argument("--push-to-talk", action="store_true",
+                   help="listen only while the right Option key is held, and act the moment "
+                        "it is let go: no silence to wait out, nothing heard by accident")
     p.add_argument("--omni", metavar="PATH", help="the splash-omni command, if not on PATH")
     p.add_argument("--asr-port", type=int, default=8178)
     p.add_argument("--tts-port", type=int, default=8179)
@@ -329,16 +422,35 @@ def main(argv=None):
             agent.say = mouth.say
     live = Live(agent, run, g.anywhere, say=mouth.say if mouth else None)
     if voice:
-        def heard(text, waited):
-            print(f"  heard ({waited * 1000:.0f} ms after you stopped): {text}", flush=True)
+        import json
+
+        def heard(text, timing):
+            print(f"\r  heard: {text}   [spoke {timing['speech_s']} s; final "
+                  f"{timing['wait_s']} s after your last sound; transcribed in "
+                  f"{timing['asr_ms']} ms]", flush=True)
+            with open(run.dir / "voice.jsonl", "a") as f:  # where the wait goes, per utterance
+                f.write(json.dumps({"t": round(time.time(), 2), "text": text, **timing,
+                                    "floor": round(ears.floor)}, ensure_ascii=False) + "\n")
+            if mouth is not None and not is_filler(text):
+                mouth.tick()
             live.submit(text)
 
         def speaking():  # SGLive: no action starts while the user speaks
             agent.hold.set()
 
-        ears = Ears(args.asr_port, heard, started=speaking, ended=agent.hold.clear,
-                    mouth=mouth, language=args.language).start()
-        print("Listening: say a task. \"Stop\" stops one. "
+        def partial(text):
+            print(f"\r  ... {text[-90:]}", end="", flush=True)
+            live.partial(text)
+
+        def ended():
+            if live.spec is None:  # an early start still waits for its final words
+                agent.hold.clear()
+
+        ears = Ears(args.asr_port, heard, started=speaking, ended=ended, mouth=mouth,
+                    language=args.language, partial=partial, maybe=live.maybe,
+                    talk_key=61 if args.push_to_talk else None).start()  # 61: right Option
+        print(("Hold the right Option key and speak; let go when done. "
+               if args.push_to_talk else "Listening: say a task. ") + "\"Stop\" stops one. "
               + ("" if mouth is None or not mouth.open_air else
                  "(On the Mac's speakers I cannot hear you while I speak; headphones lift "
                  "that.)"))

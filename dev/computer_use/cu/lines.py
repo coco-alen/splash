@@ -448,7 +448,6 @@ class LineAgent(PlanAgent):
         self._copied_from = ""
         self._read_title = ""
         getattr(self, "_describe_cache", {}).clear()  # this task's sources are sent anew
-        _step_off_denied_app()
         # a CSV the task does not want in Numbers is opened as text (exact, and at once)
         self.actor.csv_in_textedit = not re.search(r"\b(numbers|spreadsheet)\b", instruction, re.I)
         self.interrupt.clear()
@@ -466,6 +465,12 @@ class LineAgent(PlanAgent):
     def _run_line(self, command, args, turn_start_thumb):
         """Carry out one line. Returns the result text; raises Refused when it cannot."""
         from .capture import difference, thumbnail
+        if command in ("key", "type"):
+            # Keys would go to the app the agent was started from (VS Code, a terminal):
+            # Finder comes forward first. Done here, when a key is about to be sent, and
+            # not before every task: it changed the screen and cost each task a frame
+            # (0.6-1.2 s before the first line, against 0.3 s without).
+            _step_off_denied_app()
         # X Y belongs to the screenshot the model saw: void it when the layout changed (a
         # window, sheet or menu opened, moved or closed; or the content moved a lot, rows
         # shifting), not when text was typed or matches highlighted in place.

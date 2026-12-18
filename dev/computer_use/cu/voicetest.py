@@ -87,8 +87,17 @@ def run(argv=None) -> int:
 
         def feed(self):
             noise = np.random.default_rng(0)
+
+            def room(seconds):
+                """A room, not a studio: a hum, and a click (one loud 30 ms block) about
+                twice a second, which once kept an utterance open for seconds."""
+                x = noise.normal(0, 60, int(seconds * 16000))
+                for at in range(2400, len(x) - 480, 8000):
+                    x[at:at + 480] += noise.normal(0, 1500, 480)
+                return x.astype(np.int16)
+
             for gap, text, x in clips:
-                self.play(noise.normal(0, 40, int(gap * 16000)).astype(np.int16))
+                self.play(room(gap))
                 if x is not None:
                     mark(f"SPEAK start: {text}")
                     self.play(x)

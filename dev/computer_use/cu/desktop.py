@@ -491,12 +491,12 @@ class DesktopAgent:
                                   "window); for the web use Safari or Google Chrome")
                 # The user's Edge holds their signed-in sessions: the agent works in an
                 # InPrivate window of it, which the guard lets it use, and no other.
-                from .do import open_edge_inprivate
                 self.guard.edge = True
-                open_edge_inprivate("about:blank")
-                _until_front(EDGE, min_seconds=0.2)
-                return ("opened a new InPrivate window of Microsoft Edge (only that window may "
-                        "be used): key cmd+l, type the address, key enter")
+                fresh = _edge_inprivate()
+                return (("opened a new InPrivate window of Microsoft Edge" if fresh else
+                         "brought Microsoft Edge's InPrivate window to the front")
+                        + " (only that window may be used): key cmd+l, type the address or "
+                        "the search words, key enter")
             for bundle in (app, f"{app} Creator Studio"):  # the iWork apps' bundle names
                 if subprocess.run(["open", "-a", bundle], capture_output=True).returncode == 0:
                     _until_front(app)
@@ -796,6 +796,45 @@ def _default_app(path: Path) -> str:
     if url is None:
         return ""
     return Path(str(url.path())).stem.removesuffix(" Creator Studio")
+
+
+def _edge_inprivate() -> bool:
+    """Edge's InPrivate window in front: the one already open if there is one (raised, at
+    once), else a new one, waited for only until it is there (it used to take 10 s: a fixed
+    3 s, then 6 s waiting for links on a blank page). True if a new window was opened."""
+    import ApplicationServices as AX
+    from AppKit import NSApplicationActivateIgnoringOtherApps, NSWorkspace
+
+    from .axtree import _attr
+    from .do import EDGE_BINARY
+    from .guard import inprivate
+
+    def running():
+        return next((a for a in NSWorkspace.sharedWorkspace().runningApplications()
+                     if str(a.localizedName()) == EDGE), None)
+
+    def private_window(app):
+        element = AX.AXUIElementCreateApplication(app.processIdentifier())
+        AX.AXUIElementSetAttributeValue(element, "AXEnhancedUserInterface", True)  # labels
+        return next((w for w in (_attr(element, "AXWindows") or [])
+                     if inprivate(str(_attr(w, "AXTitle") or ""))), None)
+
+    app = running()
+    window = private_window(app) if app is not None else None
+    if window is not None:
+        AX.AXUIElementPerformAction(window, "AXRaise")
+        app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+        _until_front(EDGE, min_seconds=0.15)
+        return False
+    subprocess.Popen([EDGE_BINARY, "--inprivate", "about:blank"], stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, start_new_session=True)
+    end = time.monotonic() + 6.0
+    while time.monotonic() < end:
+        time.sleep(0.15)
+        app = running()
+        if app is not None and private_window(app) is not None and frontmost()[0] == EDGE:
+            break
+    return True
 
 
 def calculator_keys_ready() -> bool:

@@ -302,6 +302,24 @@ class Mouth:
                 return
         self.reference = None  # no good reference: sentences are spoken on their own
 
+    def tick(self) -> None:
+        """A soft 50 ms tone: the words were heard and work starts (the answer itself can be
+        seconds away, and silence until then reads as not having been heard)."""
+        import numpy
+
+        def play():
+            t = numpy.arange(int(24000 * 0.05)) / 24000
+            tone = numpy.sin(2 * numpy.pi * 880 * t) * numpy.hanning(len(t)) * 2500
+            try:
+                with self.sd.RawOutputStream(samplerate=24000, channels=1, dtype="int16") as out:
+                    out.write(tone.astype(numpy.int16).tobytes())
+                    time.sleep(0.08)
+            except Exception:
+                pass
+
+        if not self.speaking.is_set():
+            threading.Thread(target=play, daemon=True).start()
+
     def say(self, text: str, kind: str = "say") -> None:
         """Speak `text` soon. A sentence still waiting is replaced, unless it is a task's
         answer (kind "done"), which is always spoken."""
@@ -388,22 +406,39 @@ LEAD_IN = re.compile(r"^(no|nope|actually|hmm,? no|not that|不对|不是|错了
 
 
 class Ears:
-    """Calls `heard(text, seconds_since_speech_ended)` for each utterance, and
-    `started()` when someone begins to speak."""
+    """The microphone, cut into utterances and transcribed as they are spoken.
+
+    Callbacks (all optional but `heard`):
+      started()            someone began to speak
+      partial(text)        the words so far, about every 0.7 s while they speak
+      maybe(text)          the words at the first short pause (0.2 s): the listener may
+                           start work on them, but nothing is final yet
+      heard(text, timing)  the utterance, final (0.45 s of silence, or the talk key let go);
+                           timing has speech_s, wait_s (last sound to final) and asr_ms
+      ended()              the utterance closed, with words or without
+
+    Endpointing must not hang on a noisy room: a block counts as voice only above the
+    room's floor (12 dB) and above an eighth of this utterance's own loudness, and a lone
+    loud block in the closing silence (a click, a breath) does not reopen it; two in a row do.
+    With `talk_key` (push-to-talk, as Open Skydive does it) only what is said while the key
+    is held is heard, and letting go ends the utterance at once."""
 
     def __init__(self, port: int, heard, started=None, ended=None, mouth: Mouth | None = None,
-                 language: str | None = None, end_silence: float = 0.55,
-                 early: float = 0.24, log=print):
+                 language: str | None = None, end_silence: float = 0.45,
+                 early: float = 0.2, log=print, partial=None, maybe=None,
+                 talk_key: int | None = None, trace=None):
         import numpy
         import sounddevice as sd
         self.np, self.sd = numpy, sd
         self.port, self.heard, self.started = port, heard, started or (lambda: None)
-        self.ended = ended or (lambda: None)  # an utterance closed, with words or without
+        self.ended = ended or (lambda: None)
+        self.partial, self.maybe = partial or (lambda text: None), maybe or (lambda text: None)
         self.mouth, self.language, self.log = mouth, language, log
         self.end_blocks = round(end_silence * RATE / BLOCK)
         self.early_blocks = round(early * RATE / BLOCK)
+        self.talk_key, self.trace = talk_key, trace
         self._blocks: queue.Queue = queue.Queue()
-        self.floor = 150.0  # the room's loudness, tracked while nobody speaks
+        self.floor = 60.0  # the room's loudness, tracked while nobody speaks
         self.level = 0.0  # the last block's loudness (for a meter)
         self._stop = threading.Event()
 
@@ -425,26 +460,72 @@ class Ears:
         samples = self.np.frombuffer(block, dtype=self.np.int16).astype(self.np.float32)
         return float(self.np.sqrt(self.np.mean(samples * samples))) if len(samples) else 0.0
 
+    def _key_down(self) -> bool:
+        import Quartz
+        return bool(Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateHIDSystemState,
+                                                 self.talk_key))
+
     def _run(self):
         before: list[bytes] = []  # the last 0.3 s, so an utterance keeps its first sound
         speech: list[bytes] = []
-        loud_run = quiet_run = voiced = 0
-        guess = None  # (thread, result box, blocks transcribed) started at the first pause
+        loud_run = quiet_run = voiced = blip = 0
+        peak = 0.0  # this utterance's loudness (its loudest smoothed stretch)
+        guess = None  # (thread, result box) of the transcription started at the first pause
+        offered = False  # maybe() was called for this pause
+        running = None  # (thread, box, blocks) of a partial transcription under way
+        partial_at = 0  # blocks of speech when the last partial was started
         lead_in, lead_until = "", 0.0  # a lone "No," held for what follows it
         silent_since = time.monotonic()
         warned = False
+
+        def reset():
+            nonlocal speech, loud_run, quiet_run, voiced, blip, peak, guess, offered, \
+                running, partial_at
+            speech, loud_run, quiet_run, voiced, blip, peak = [], 0, 0, 0, 0, 0.0
+            guess, offered, running, partial_at = None, False, None, 0
+
+        def finish(wait_s: float):
+            """Transcribe what was said (or take the early transcript) and report it."""
+            nonlocal lead_in, lead_until
+            began = time.monotonic()
+            if voiced >= 3:  # 90 ms of voice: a spoken "停" is that short (SGLive)
+                if guess is None:
+                    box: dict = {}
+                    self._transcribe(b"".join(speech), box)
+                else:
+                    guess[0].join()
+                    box = guess[1]
+                text = box.get("text", "")
+                if text and lead_in:  # what follows a pause after "No," belongs to it
+                    text, lead_in = f"{lead_in} {text}", ""
+                if text and LEAD_IN.match(text.strip()) and self.talk_key is None:
+                    # a lone "No." or "不对。": wait a moment for the rest of the sentence
+                    lead_in, lead_until = text.strip(), time.monotonic() + 1.2
+                    reset()
+                    return
+                if text:
+                    self.heard(text, {"speech_s": round(len(speech) * BLOCK / RATE, 2),
+                                      "wait_s": round(wait_s, 2),
+                                      "asr_ms": round((time.monotonic() - began) * 1000)})
+                elif box.get("error"):
+                    self.log(f"  transcription failed: {box['error']}")
+            self.ended()
+            reset()
+
         while not self._stop.is_set():
             try:
                 block = self._blocks.get(timeout=0.1)
             except queue.Empty:
                 block = None
             if lead_in and not speech and time.monotonic() > lead_until:
-                self.heard(lead_in, 1.2)  # nothing followed: "No." on its own
-                self.ended()
+                self.heard(lead_in, {"speech_s": 0.3, "wait_s": 1.2, "asr_ms": 0})
+                self.ended()  # nothing followed: "No." on its own
                 lead_in = ""
             if block is None:
                 continue
             level = self.level = self._loud(block)
+            if self.trace is not None:
+                self.trace(level, bool(speech))
             if level > 1:
                 silent_since = time.monotonic()
             elif not warned and time.monotonic() - silent_since > 5:
@@ -454,11 +535,27 @@ class Ears:
             closed = self.mouth is not None and self.mouth.open_air and \
                 self.mouth.speaking.is_set()
             if closed:  # the agent's own voice: not a command
-                before, speech, loud_run, quiet_run, voiced, guess = [], [], 0, 0, 0, None
+                before = []
+                reset()
                 continue
-            is_speech = level > max(self.floor * 3.0, 260.0)
+
+            if self.talk_key is not None:  # push-to-talk: the key says when, not the level
+                if self._key_down():
+                    if not speech:
+                        if self.mouth is not None:
+                            self.mouth.stop()
+                        self.started()
+                    speech.append(block)
+                    voiced += level > max(self.floor * 2.0, 120.0)
+                elif speech:
+                    finish(0.0)  # let go: the utterance is over, with no silence to wait out
+                else:
+                    self.floor = 0.95 * self.floor + 0.05 * level
+                continue
+
+            start_level = max(self.floor * 4.0, 200.0)  # 12 dB over the room
             if not speech:
-                if not is_speech:
+                if level <= start_level:
                     self.floor = 0.95 * self.floor + 0.05 * level
                     loud_run = 0
                     before = (before + [block])[-10:]
@@ -466,47 +563,56 @@ class Ears:
                 loud_run += 1
                 before.append(block)
                 if loud_run >= 3:  # 90 ms of sound: someone is speaking
-                    speech, before, quiet_run, voiced = before[-13:], [], 0, loud_run
+                    speech, before = before[-13:], []
+                    quiet_run, voiced, peak = 0, loud_run, level
                     if self.mouth is not None:
                         self.mouth.stop()  # barge-in (headphones: the Ears were open)
                     self.started()
                 continue
+
             speech.append(block)
-            if is_speech:
-                voiced += 1
-                quiet_run, guess = 0, None  # they went on: the early transcript is stale
-                continue
-            quiet_run += 1
-            if quiet_run == self.early_blocks and voiced >= 8:
-                box: dict = {}
-                samples = b"".join(speech)
-                thread = threading.Thread(target=self._transcribe, args=(samples, box),
-                                          daemon=True)
+            is_voice = level > max(start_level, peak * 0.125)
+            if is_voice:
+                blip += 1
+                if quiet_run and blip < 2:
+                    quiet_run += 1  # one loud block in the silence: a click, not a word
+                else:
+                    if quiet_run:  # they went on: what was made of the pause is stale
+                        guess, offered = None, False
+                    voiced += blip if quiet_run else 1
+                    quiet_run = 0
+                    peak = max(peak, 0.7 * peak + 0.3 * level) if peak else level
+            else:
+                blip = 0
+                quiet_run += 1
+
+            # The words so far, every 0.7 s of speech, one transcription at a time.
+            if running is not None and not running[0].is_alive():
+                text = running[1].get("text", "")
+                if text and not quiet_run:
+                    self.partial(text)
+                running = None
+            if quiet_run == 0 and running is None and len(speech) - partial_at >= 23 and \
+                    voiced >= 8:
+                box = {}
+                thread = threading.Thread(target=self._transcribe,
+                                          args=(b"".join(speech), box), daemon=True)
+                thread.start()
+                running, partial_at = (thread, box), len(speech)
+
+            if quiet_run == self.early_blocks and voiced >= 3 and guess is None:
+                box = {}
+                thread = threading.Thread(target=self._transcribe,
+                                          args=(b"".join(speech), box), daemon=True)
                 thread.start()
                 guess = (thread, box)
+            if guess is not None and not offered and not guess[0].is_alive():
+                offered = True
+                text = guess[1].get("text", "")
+                if text and not lead_in and not LEAD_IN.match(text.strip()):
+                    self.maybe(text)  # 20-100 ms after the pause began
             if quiet_run >= self.end_blocks or len(speech) > 20 * RATE // BLOCK:  # 20 s at most
-                ended = time.monotonic()
-                if voiced >= 8:  # a quarter second of voice at least: not a click or a cough
-                    if guess is None:
-                        box = {}
-                        self._transcribe(b"".join(speech), box)
-                    else:
-                        guess[0].join()
-                        box = guess[1]
-                    text = box.get("text", "")
-                    if text and lead_in:  # what follows a pause after "No," belongs to it
-                        text, lead_in = f"{lead_in} {text}", ""
-                    if text and LEAD_IN.match(text.strip()) and not lead_in:
-                        # a lone "No." or "不对。": wait a moment for the rest of the sentence
-                        lead_in, lead_until = text.strip(), time.monotonic() + 1.2
-                        speech, loud_run, quiet_run, voiced, guess = [], 0, 0, 0, None
-                        continue
-                    if text:
-                        self.heard(text, time.monotonic() - ended)
-                    elif box.get("error"):
-                        self.log(f"  transcription failed: {box['error']}")
-                self.ended()
-                speech, loud_run, quiet_run, voiced, guess = [], 0, 0, 0, None
+                finish(quiet_run * BLOCK / RATE)
 
     def _transcribe(self, samples: bytes, box: dict) -> None:
         try:
