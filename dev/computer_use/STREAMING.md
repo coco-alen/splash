@@ -283,6 +283,7 @@ action, and one task can take 4 turns in one run and 22 in the next.
 | v15n | a full path typed as a Save dialog's name is refused with the Go to Folder lines | 15/15 | 5.2 min (median task 14 s), 4 consults; textedit_plain 8 s; budget_sum 77 s: press "AC" pressed Subtract ("ac" is in "subtract") every time |
 | v15o | short labels match whole words or initials (AC = All Clear) | 15/15 | 4.1 min (median task 10 s), 1 consult; budget_sum 46 s, calc_to_file 70 s the slowest |
 | v15p | a folder path typed in a Save dialog without Go to Folder is refused | 15/15 | **3.5 min (median task 10 s)**, 2 consults: the fastest run; every task but budget_sum (65 s) under 15 s |
+| v15q | a CSV opened by path goes to TextEdit (exact text, no Numbers import) unless the task names Numbers | 15/15 | **3.1 min (median task 13 s), 0 consults**: the fastest run; budget_sum 17 s (65 in v15p); every task under 20 s |
 
 What v13 changed, and why it was faster:
 
