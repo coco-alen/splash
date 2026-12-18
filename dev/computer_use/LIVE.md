@@ -29,10 +29,10 @@ screen -> Streamer -> resident session (Qwen4, Splash) -> command lines -> guard
 | # | Step | What it gives | State |
 |---|---|---|---|
 | A | `cu live`, typed commands: one resident session, task after task, a new command interrupts the running one | continuous operation (roadmap 5); the base for voice | done: three tasks in a row at 4-5 s each, follow-ups understood, first line 0.1 s into a task |
-| B | Streaming input: the screen keeps going into the session while idle; a turn starts deciding while the screen settles and is redone if the screen changed | roadmap 1 | idle streaming done (with A); deciding while the screen settles is next |
+| B | Streaming input: the screen keeps going into the session while idle; a turn starts deciding while the screen settles and is redone if the screen changed | roadmap 1 | idle streaming done (with A); deciding while the screen settles was sized at under 4% of a run and not built (last section) |
 | C | Voice in: microphone, energy VAD, Qwen3-ASR 0.6B on splash-omni, speculative transcription while you still speak, an instant grammar for stop / wait / go on | roadmap 3 | built, tested on synthetic speech (three of three utterances, transcript ready when the silence ends); not yet on a real microphone |
 | D | Voice out: Qwen3-TTS 0.6B on splash-omni, streamed; one short sentence at a task's start, at a refusal or a change of plan, and at its end | roadmap 4 | built: `say` lines, the task's answer, "I'm stuck"; first audio 45 ms; not yet heard on the speakers |
-| E | Expert: on by default with a key, `--no-expert` off, several recent frames instead of one, asked in the background so the local model keeps working | roadmap 2 | after A |
+| E | Expert: on by default with a key, `--no-expert` off; it sees the screen now and the screens the last two turns began from, each masked by the windows of its own moment; it is asked on a thread | roadmap 2 | built: a consult with three frames answers in 3.5-5 s (one frame: 3.3 s; the time is Kimi's own reasoning, about 300 tokens). A stuck agent waits for it, at most 20 s, and a new command ends the wait; an agent that is only slow (half its turns gone) goes on and gets the advice when it arrives |
 | F | All apps: the allow-list becomes a deny-list, with the rules below | roadmap 6 | last, on the user's word |
 
 ## What already exists, and what the steps really change
@@ -108,3 +108,11 @@ the frame's read-in after the settle 26 s, a second frame 11 s. The read-in alre
 beside the settle, so deciding while the screen settles can save at most the 24 s of
 settle (8% of the run), and less in practice: a decision redone after a late change
 costs its own time. It is worth building after the voice loop has been tried, not before.
+
+Looked at again per turn: the wait after a turn is the longer of the settle and the frame's
+read-in, and on most of the 120 turns the read-in is the longer one, so an early decision
+would overlap nothing. The turns where the read-in had finished before the settle ended
+hold 13.5 s of settle in all, part of which the read-in covered already, and the first
+line could still not run before the screen is known to be still. So the real gain is
+under 4% of a run, for a decision that is at times made twice. Not built: what waits
+between turns now is the read-in of the image, not the settle.

@@ -16,6 +16,7 @@ is rejected twice; the advice comes back into the session and the local model
 goes on.
 """
 
+import collections
 import re
 import shlex
 import time
@@ -23,6 +24,7 @@ import time
 from . import control
 from .control import Refused
 from .desktop import _document_line, windows_text
+from .expert import snapshot
 from .guard import APPS, BROWSER, SANDBOX, frontmost
 from .planner import PlanAgent
 from .session import Session
@@ -284,6 +286,7 @@ class LineAgent(PlanAgent):
         self.actor.check_reasoning = "low"  # the check reads one screen; it needs little thought
         self.actor.check_budget = 256  # ~175 reasoning tokens at the median, up to ~530
         self.expert, self.max_turns, self.lines_per_turn = expert, max_turns, lines_per_turn
+        self.expert_wait = 20.0  # seconds a stuck agent waits for the large model's advice
 
     def run(self, instruction: str, record, anywhere: bool = True, browser: str = BROWSER) -> dict:
         """One task in a session of its own."""
@@ -548,12 +551,16 @@ class LineAgent(PlanAgent):
         counts["setup_s"] = round(time.monotonic() - self._run_started, 2)
         self.acted = None
         self._front, self._last = frontmost()[0], None  # (when, command) of the last action, which may not have settled
+        recent = collections.deque(maxlen=2)  # (frame, windows) the last turns began from
+        asking = None  # a consult of the large model not yet answered
         nudges = 0  # replies with no command line, asked again without using a turn
         steer_free = 0  # turns ended by a steering refusal, not counted either (up to 5)
         for turn in range(1, self.max_turns + 10):  # + the turns not counted (nudges, steers)
             if turn - nudges > self.max_turns:
                 break
             start_thumb = thumbnail(stream.latest)
+            if self.expert is not None:  # what a consult will show of the turns before it
+                recent.append((stream.latest, {**snapshot(), "front": self._front}))
             self._layout = layout()
             self._steered = False
             pending, ran, report, ending = [""], [], [], None
@@ -686,25 +693,40 @@ class LineAgent(PlanAgent):
                 follow.insert(0, "What ran:\n" + "\n".join(report))
             asked = kind == "help"
             halfway = turn - nudges == self.max_turns // 2  # half the turns gone without finishing
-            if (asked or broken >= 3 or rejections >= 2 or (failed and thought) or halfway) and \
+            stuck = asked or broken >= 3 or rejections >= 2 or (failed and thought)
+            if asking is None and (stuck or halfway) and \
                     self.expert is not None and self.expert.available():
                 reason = ending[1] if asked else (
-                    "it has used half its turns without finishing" if halfway and not failed
-                    else "its last turns did not work")
-                if self.say is not None:
+                    "its last turns did not work" if stuck
+                    else "it has used half its turns without finishing")
+                if self.say is not None and stuck:
                     self.say("I'm stuck. Asking for help.", "event")
-                advice = self.expert.advise(instruction, reason, history, [],
-                                            windows_text(self.guard, allowed_only=True),
-                                            stream.latest.resize((self.width, self.height)),
-                                            self.width, self.height)
-                consults.append({k: advice[k] for k in ("reason", "seconds", "usage")})
-                print(f"  expert ({advice['seconds']}s): {advice['advice']}", flush=True)
-                follow.append(f"Advice from a stronger model: {advice['advice']}")
-                broken = 0
-                if not asked:
-                    rejections = 0
-            elif asked:
+                # It sees this screen and the screens the last turns began from, each
+                # masked by the windows of its own moment.
+                asking = self.expert.ask(
+                    instruction, reason, list(history), [],
+                    windows_text(self.guard, allowed_only=True), stream.grab(),
+                    self.width, self.height, earlier=list(recent),
+                    at={**snapshot(), "front": frontmost()[0]})
+            elif asked and asking is None:
                 follow.append("No stronger model is available; decide yourself.")
+            if asking is not None:
+                # Stuck, it waits for the answer (3-5 s; a new command ends the wait). Only
+                # slow, it goes on and gets the answer at the end of the turn it arrives in.
+                advice = asking.wait(self.expert_wait if stuck else 0, self.interrupt)
+                if advice is not None:
+                    asking = None
+                    consults.append({k: advice[k] for k in ("reason", "seconds", "usage",
+                                                            "frames")})
+                    print(f"  expert ({advice['seconds']}s, {advice['frames']} frames): "
+                          f"{advice['advice']}", flush=True)
+                    follow.append(f"Advice from a stronger model: {advice['advice']}")
+                    broken = 0
+                    if not asked:
+                        rejections = 0
+                elif stuck:
+                    follow.append("A stronger model has been asked and has not answered yet; "
+                                  "its advice will follow. Go on carefully meanwhile.")
             # The turn's reply, what ran and the screen go in at once, read in while the
             # last action settles; a later change follows as one more frame. A screen that
             # shows nothing new goes in as a sentence, not a frame (no image to read in).

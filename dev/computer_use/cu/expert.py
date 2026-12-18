@@ -15,6 +15,7 @@ window showing a folder outside cu-sandbox (such as Recents) is pixelated.
 """
 
 import json
+import threading
 import time
 
 from PIL import Image, ImageDraw
@@ -22,7 +23,7 @@ from PIL import Image, ImageDraw
 from .guard import APPS, SANDBOX, frontmost, onscreen_windows
 from .model import image_part
 
-PROMPT = """You advise a small computer-use agent that operates a macOS desktop. It does the clicking and typing itself; you only give advice in words. It asked for your help because it is stuck. You get the task, its recent actions with their results, its notes, why it is asking, and the screen now. Only windows of the apps it may use are shown; grey areas are hidden from you on purpose (other apps, the desktop, system prompts) and pixelated windows show folders outside the task's folder.
+PROMPT = """You advise a small computer-use agent that operates a macOS desktop. It does the clicking and typing itself; you only give advice in words. It asked for your help because it is stuck. You get the task, its recent actions with their results, its notes, why it is asking, and the screen now, at times after one or two smaller screenshots from its last turns (oldest first), which show how the screen got here. Only windows of the apps it may use are shown; grey areas are hidden from you on purpose (other apps, the desktop, system prompts) and pixelated windows show folders outside the task's folder.
 
 Answer in at most 6 short lines:
 1. What the screen shows and what went wrong, in one or two sentences.
@@ -40,15 +41,25 @@ def _sandbox_names() -> set[str]:
     return names
 
 
-def masked(shot: Image.Image, width: int, height: int) -> tuple[Image.Image, list[str]]:
-    """The screenshot (already in screen points) with everything outside the allowed apps'
-    windows blanked. Returns the image and a note of what was hidden."""
+def snapshot() -> dict:
+    """Where the windows are now and which app is in front: what `masked` needs to blank
+    a screenshot taken at this moment, later (under 1 ms; the front app is known already)."""
+    return {"windows": onscreen_windows(), "front": None}
+
+
+def masked(shot: Image.Image, width: int, height: int,
+           at: dict | None = None) -> tuple[Image.Image, list[str]]:
+    """The screenshot with everything outside the allowed apps' windows blanked. `at` is the
+    `snapshot` taken with it (the screen as it is now, if none). Returns the image and a
+    note of what was hidden."""
+    windows = at["windows"] if at else onscreen_windows()
+    front = (at or {}).get("front") or frontmost()[0]
     out = Image.new("RGB", shot.size, (128, 128, 128))
     draw = ImageDraw.Draw(out)
     sx, sy = shot.width / width, shot.height / height
     keep_names = _sandbox_names()
     hidden, bar = [], 25.0
-    for info in reversed(onscreen_windows()):  # back to front
+    for info in reversed(windows):  # back to front
         b = info["kCGWindowBounds"]
         if info.get("kCGWindowAlpha", 1) == 0 or b["Width"] < 4 or b["Height"] < 4:
             continue
@@ -80,7 +91,7 @@ def masked(shot: Image.Image, width: int, height: int) -> tuple[Image.Image, lis
                 hidden.append("a system permission prompt (for the user only) is hidden")
             elif owner in ("Spotlight", "Siri"):
                 hidden.append(f"the {owner} launcher is open and hidden")
-    if frontmost()[0] in APPS:  # the allowed app's menus, not the status icons on the right
+    if front in APPS:  # the allowed app's menus, not the status icons on the right
         menus = (0, 0, round(shot.width * 0.5), round(bar * sy))
         out.paste(shot.crop(menus), menus[:2])
     return out, hidden
@@ -95,18 +106,28 @@ class Expert:
         return self.calls < self.max_calls
 
     def advise(self, instruction: str, reason: str, actions: list[str], notes: list[str],
-               context: str, shot: Image.Image, width: int, height: int) -> dict:
-        """Ask once. Returns {"advice", "seconds", "usage", "image", "hidden"}."""
+               context: str, shot: Image.Image, width: int, height: int,
+               earlier=(), at: dict | None = None) -> dict:
+        """Ask once. `earlier` is (screenshot, snapshot) of the turns before, oldest first:
+        they go along at half size. Returns {"advice", "seconds", "usage", "image", "hidden"}."""
         self.calls += 1
-        image, hidden = masked(shot, width, height)
+        image, hidden = masked(shot, width, height, at)
+        before = []
+        for old, old_at in earlier:
+            old = masked(old, width, height, old_at)[0]
+            before.append(old.resize((max(width // 2, 1), max(height // 2, 1))))
         text = (f"Task: {instruction}\n\nWhy the agent asks now: {reason}\n\n"
                 "Its recent actions:\n" + ("\n".join(actions[-15:]) or "(none yet)") + "\n\n"
                 + ("Its notes:\n" + "\n".join(f"- {n}" for n in notes) + "\n\n" if notes else "")
-                + context + ("\nHidden from you: " + "; ".join(hidden) if hidden else "")
-                + "\n\nThe screen now:")
+                + context + ("\nHidden from you: " + "; ".join(hidden) if hidden else ""))
+        parts = [{"type": "text", "text": text}]
+        if before:
+            parts.append({"type": "text", "text": "\n\nThe screen at its last turns, "
+                          "oldest first:"})
+            parts += [image_part(old) for old in before]
+        parts += [{"type": "text", "text": "\n\nThe screen now:"}, image_part(image)]
         messages = [{"role": "system", "content": PROMPT.format(sandbox=SANDBOX)},
-                    {"role": "user", "content": [{"type": "text", "text": text},
-                                                 image_part(image)]}]
+                    {"role": "user", "content": parts}]
         start = time.monotonic()
         reply = self.client.chat(messages, None)
         advice = reply.content.strip() if not reply.error or reply.content else ""
@@ -114,7 +135,27 @@ class Expert:
             advice = f"(the expert did not answer: {reply.error})"
         return {"advice": advice, "seconds": round(time.monotonic() - start, 1),
                 "usage": reply.usage, "image": image, "hidden": hidden, "reason": reason,
-                "model": self.client.model}
+                "model": self.client.model, "frames": len(before) + 1}
+
+    def ask(self, *args, **kwargs) -> "Asked":
+        """`advise` on a thread: the agent goes on, or waits, as it chooses."""
+        return Asked(self, args, kwargs)
+
+
+class Asked:
+    def __init__(self, expert: Expert, args, kwargs):
+        self.advice, self.began = None, time.monotonic()
+        self._thread = threading.Thread(
+            target=lambda: setattr(self, "advice", expert.advise(*args, **kwargs)), daemon=True)
+        self._thread.start()
+
+    def wait(self, seconds: float, stop=None) -> dict | None:
+        """The advice, or None if `seconds` pass or `stop` (an Event) is set first."""
+        until = time.monotonic() + seconds
+        while self._thread.is_alive() and time.monotonic() < until and \
+                not (stop is not None and stop.is_set()):
+            self._thread.join(0.05)
+        return self.advice
 
 
 def summary(consults: list[dict]) -> str:
