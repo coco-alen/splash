@@ -35,6 +35,26 @@ anywhere (`--sandbox` keeps them in ~/cu-sandbox); `--edge URL` gives it an InPr
 window. Hands off the mouse and keyboard while it runs; the pointer in the top-left corner
 stops it. On the 15 desktop tasks it does all 15 in about 5 minutes (STREAMING.md).
 
+## Talk to it: `cu live`
+
+```
+.venv/bin/python -m cu live                 # voice in and out (Splash Omni is started if needed)
+.venv/bin/python -m cu live --no-voice      # type the commands instead
+.venv/bin/python -m cu live --all-apps      # every app, not only the seven (see below)
+```
+
+One session stays open from task to task: say a task, then the next ("now make it bold"
+works). A new command stops the running task before its next line; "stop" only stops.
+It says in a short sentence what it is doing, what went wrong and its answer. Headphones
+let you talk over it; on the Mac's speakers it does not listen while it speaks.
+
+`--all-apps` (also on `cu do`) lets it use any app except terminals, code editors, password,
+installer and system-settings apps. The rest of the guard holds: no deleting, sending
+(Return in a messaging app is refused), paying, installing or signing in, no typing into
+password fields, no permission prompts. Screenshots for Kimi then show only the front app,
+and nothing from mail, messages, notes, photos, chat apps or the user's browsers.
+LIVE.md has the plan and the measurements.
+
 ## Two kinds of test
 
 **Probes** show the model one screenshot of a sandbox page, rendered by

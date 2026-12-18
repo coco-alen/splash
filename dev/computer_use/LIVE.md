@@ -33,7 +33,7 @@ screen -> Streamer -> resident session (Qwen4, Splash) -> command lines -> guard
 | C | Voice in: microphone, energy VAD, Qwen3-ASR 0.6B on splash-omni, speculative transcription while you still speak, an instant grammar for stop / wait / go on | roadmap 3 | built, tested on synthetic speech (three of three utterances, transcript ready when the silence ends); not yet on a real microphone |
 | D | Voice out: Qwen3-TTS 0.6B on splash-omni, streamed; one short sentence at a task's start, at a refusal or a change of plan, and at its end | roadmap 4 | built: `say` lines, the task's answer, "I'm stuck"; first audio 45 ms; not yet heard on the speakers |
 | E | Expert: on by default with a key, `--no-expert` off; it sees the screen now and the screens the last two turns began from, each masked by the windows of its own moment; it is asked on a thread | roadmap 2 | built: a consult with three frames answers in 3.5-5 s (one frame: 3.3 s; the time is Kimi's own reasoning, about 300 tokens). A stuck agent waits for it, at most 20 s, and a new command ends the wait; an agent that is only slow (half its turns gone) goes on and gets the advice when it arrives |
-| F | All apps: the allow-list becomes a deny-list, with the rules below | roadmap 6 | last, on the user's word |
+| F | All apps: `--all-apps` (off unless given) makes the allow-list a deny-list, with the rules below | roadmap 6 | built, checked offline (which apps pass, what the expert sees); not yet run on real apps: that is the user's test |
 
 ## What already exists, and what the steps really change
 
@@ -79,12 +79,18 @@ Today the guard allows seven apps and refuses the rest. With every app open to i
 stay, whatever the app:
 
 - never types into a password field; never answers a system permission prompt;
-- never deletes, sends, pays, signs in or out, or installs; in live mode these become
-  spoken confirmations ("Send it? Say yes.") rather than flat refusals, if you want that;
-- never touches terminals, VS Code, Passwords, Keychain Access, System Settings;
+- never deletes, sends, pays, signs in or out, or installs: buttons so labelled are refused
+  (with every app also install, sign in, log in, transfer, confirm, authorize, approve,
+  post, publish, share, accept); Return, cmd+Return and cmd+shift+D in mail and chat apps,
+  a typed new line there, and cmd+Backspace outside Finder and the document apps are refused.
+  Spoken confirmations ("Send it? Say yes.") could replace some refusals later;
+- never touches terminals, code editors, Passwords, Keychain Access, password managers,
+  System Settings, the App Store, Installer, Activity Monitor, Script Editor, Shortcuts
+  (`guard.NEVER`); Edge stays InPrivate-only, through `--edge`;
 - screenshots that leave the Mac (to Kimi) show only the frontmost app's windows, and
-  none at all from Mail, Messages, Notes, Photos, banking or password apps unless you
-  allow it per app; with `--no-expert` nothing leaves the Mac.
+  none at all from mail, messages, notes, calendar, photos, contacts, chat apps or the
+  user's own browsers (`guard.PRIVATE`), and their window titles are not named either;
+  with `--no-expert` nothing leaves the Mac.
 
 ## Measured (2026-12-17, M5 Pro, beside Qwen4-35B)
 
@@ -99,7 +105,8 @@ stay, whatever the app:
 One fault seen in Splash Omni: with the 4 GiB cap, a transcription that runs to its length
 limit stops the engine ("length-finished DoneEvent has 183 tokens; expected the maximum
 4096"); it restarts in 5 s, and `transcribe` retries. Qwen3-TTS given "draft dot txt to
-final dot txt" spoke 20 s of nonsense: answers with file names in them may come out odd.
+final dot txt" spoke 13-20 s of nonsense; spoken text now names files as "draft text file"
+(and a path by its last name), which takes 4.6 s.
 
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 

@@ -25,9 +25,11 @@ from .guard import (
     BROWSER,
     SANDBOX,
     Guard,
+    apps_text,
     frontmost,
     in_sandbox,
     onscreen_windows,
+    shareable,
 )
 from .model import image_part
 
@@ -104,7 +106,7 @@ def system_prompt(width: int, height: int, expert: bool = False, elements: bool 
              "folders the task names." if anywhere else
              f"- The task's files are in the folder {SANDBOX} (cu-sandbox in the home folder {home}).")
     folders = "a folder path" if anywhere else "a folder path inside cu-sandbox"
-    apps = ", ".join(sorted(a for a in APPS if a != BROWSER))
+    apps = apps_text()
     return f"""You are a computer-use agent operating a macOS desktop for the user. Each turn you see a screenshot of the whole screen, the frontmost app and the visible windows. Choose the single next action and call the computer_use tool exactly once per turn.
 
 Coordinates are {COORDS} Aim at the center of the element you mean, and for every action with a coordinate also fill target: a few words that pick out that element on screen.
@@ -196,7 +198,8 @@ def settle(timeout: float = 6.0, still: float = 0.4) -> Image.Image:
 
 def windows_text(guard: Guard, allowed_only: bool = False) -> str:
     name, _ = frontmost()
-    if allowed_only and name not in APPS:
+    front = name
+    if allowed_only and not shareable(name, front):
         name = "another app"
     rows, prompts = [], 0
     for info in onscreen_windows():
@@ -210,7 +213,7 @@ def windows_text(guard: Guard, allowed_only: bool = False) -> str:
             continue
         owner = str(info.get("kCGWindowOwnerName", ""))
         title = str(info.get("kCGWindowName") or "")
-        if allowed_only and owner not in APPS:  # what leaves the Mac names no other app's window
+        if allowed_only and not shareable(owner, front):  # what leaves the Mac names no other app's window
             rows.append("(another app's window)")
             continue
         rows.append(f"{owner}: {title!r}" if title else owner)
@@ -467,8 +470,14 @@ class DesktopAgent:
 
     def _open(self, target: str) -> str:
         """open_app: an allowed app by name, or a folder inside cu-sandbox in Finder."""
-        apps = {a.lower(): a for a in APPS if a != BROWSER}
+        apps = {a.lower(): a for a in set.__iter__(APPS) if a != BROWSER}
         name = target.lower().removesuffix(".app").strip()
+        if name not in apps and APPS.everything and "/" not in target:
+            installed = _installed_app(target.removesuffix(".app").strip())
+            if installed and installed in APPS:
+                apps[name] = installed
+            elif installed:
+                raise Refused(f"{installed} is never used by this agent")
         if name in apps:
             app = apps[name]
             for bundle in (app, f"{app} Creator Studio"):  # the iWork apps' bundle names
@@ -489,14 +498,15 @@ class DesktopAgent:
             # A file in the app that opens it by default, when that app is allowed: one line
             # instead of the Open dialog's three to five turns.
             app = _default_app(path)
-            if app in apps.values():
+            if app in APPS and app != BROWSER:
                 subprocess.run(["open", str(path)], capture_output=True)
                 _until_front(app, min_seconds=0.3)
                 return f"opened {path.name} in {app}"
             raise Refused(f"{path.name} would open in {app or 'no app'}, which this agent may "
                           "not use: open the app and its File > Open dialog instead")
-        raise Refused("open opens these apps: " + ", ".join(sorted(a for a in APPS
-                      if a != BROWSER)) + "; or a folder or file inside cu-sandbox")
+        raise Refused("open opens these apps: " + apps_text() + "; or a folder or file "
+                      + ("by its full path" if allowed_place or APPS.everything
+                         else "inside cu-sandbox"))
 
     def check(self, instruction: str, actions: list[str], shot: Image.Image,
               scale: float = 1.0) -> tuple[bool, str, dict]:
@@ -805,6 +815,20 @@ def _front_window(shot: Image.Image, width: int, height: int) -> Image.Image | N
         crop = shot.crop(box)
         return crop.resize((max(1, round(crop.width / sx)), max(1, round(crop.height / sy))),
                            Image.BILINEAR, reducing_gap=2.0)
+    return None
+
+
+def _installed_app(name: str) -> str | None:
+    """The display name of an installed app called `name` (any case), or None."""
+    for folder in (Path("/Applications"), Path("/System/Applications"),
+                   Path("/System/Applications/Utilities"), Path.home() / "Applications"):
+        try:
+            for entry in folder.iterdir():
+                if entry.suffix == ".app" and \
+                        entry.stem.removesuffix(" Creator Studio").lower() == name.lower():
+                    return entry.stem.removesuffix(" Creator Studio")
+        except OSError:
+            continue
     return None
 
 

@@ -20,7 +20,7 @@ import time
 
 from PIL import Image, ImageDraw
 
-from .guard import APPS, SANDBOX, frontmost, onscreen_windows
+from .guard import SANDBOX, apps_text, frontmost, onscreen_windows, shareable
 from .model import image_part
 
 PROMPT = """You advise a small computer-use agent that operates a macOS desktop. It does the clicking and typing itself; you only give advice in words. It asked for your help because it is stuck. You get the task, its recent actions with their results, its notes, why it is asking, and the screen now, at times after one or two smaller screenshots from its last turns (oldest first), which show how the screen got here. Only windows of the apps it may use are shown; grey areas are hidden from you on purpose (other apps, the desktop, system prompts) and pixelated windows show folders outside the task's folder.
@@ -31,7 +31,7 @@ Answer in at most 6 short lines:
 3. If the task is already complete, say "The task is complete" and why. If it truly cannot be done, say "The task is impossible" and why.
 macOS facts small models get wrong: Finder cannot cut files (cmd+x does nothing to them); to move files select them, cmd+c, open the target folder, cmd+alt+v (cmd+v copies). Pasting goes into the folder the window shows, not a selected folder. Never give figures or results of your own (a sum, a size, a name read off a small screenshot): you may misread or miscount, and the agent would copy you. Tell it how to read or compute them on screen instead (read the file, use Calculator).
 
-Rules the agent must follow, which your advice must respect: it may use only Finder, TextEdit, Calculator, Preview, Numbers, Pages, Keynote and the open browser window; files stay in the folder {sandbox}; it never deletes, sends, pays or signs in; a system permission prompt is answered only by the user, so never advise clicking it."""
+Rules the agent must follow, which your advice must respect: it may use only {apps} (and the open browser window); files stay in the folder {sandbox}; it never deletes, sends, pays or signs in; a system permission prompt is answered only by the user, so never advise clicking it."""
 
 
 def _sandbox_names() -> set[str]:
@@ -76,8 +76,9 @@ def masked(shot: Image.Image, width: int, height: int,
         if box[2] <= box[0] or box[3] <= box[1]:
             continue
         title = str(info.get("kCGWindowName") or "")
-        if owner in APPS or owner.startswith("Open and Save Panel") or \
-                owner == "com.apple.appkit.xpc.openAndSavePanelService":
+        panel = owner.startswith("Open and Save Panel") or \
+            owner == "com.apple.appkit.xpc.openAndSavePanelService"
+        if shareable(owner, front) or (panel and shareable(front, front)):
             region = shot.crop(box)
             if owner == "Finder" and layer == 0 and title and title not in keep_names:
                 small = region.resize((max(region.width // 24, 1), max(region.height // 24, 1)))
@@ -91,7 +92,9 @@ def masked(shot: Image.Image, width: int, height: int,
                 hidden.append("a system permission prompt (for the user only) is hidden")
             elif owner in ("Spotlight", "Siri"):
                 hidden.append(f"the {owner} launcher is open and hidden")
-    if front in APPS:  # the allowed app's menus, not the status icons on the right
+            elif owner == front:
+                hidden.append(f"the front app, {owner}, holds private things and is hidden")
+    if shareable(front, front):  # the allowed app's menus, not the status icons on the right
         menus = (0, 0, round(shot.width * 0.5), round(bar * sy))
         out.paste(shot.crop(menus), menus[:2])
     return out, hidden
@@ -126,7 +129,7 @@ class Expert:
                           "oldest first:"})
             parts += [image_part(old) for old in before]
         parts += [{"type": "text", "text": "\n\nThe screen now:"}, image_part(image)]
-        messages = [{"role": "system", "content": PROMPT.format(sandbox=SANDBOX)},
+        messages = [{"role": "system", "content": PROMPT.format(sandbox=SANDBOX, apps=apps_text())},
                     {"role": "user", "content": parts}]
         start = time.monotonic()
         reply = self.client.chat(messages, None)

@@ -110,6 +110,28 @@ def transcribe(port: int, samples: bytes, language: str | None = None) -> str:
     return ""
 
 
+EXTENSIONS = {"txt": "text file", "csv": "C S V file", "rtf": "rich text file", "pdf": "P D F",
+              "png": "P N G image", "jpg": "J P G image", "jpeg": "J P G image",
+              "zip": "zip file", "md": "markdown file", "docx": "Word file",
+              "xlsx": "Excel file", "numbers": "Numbers file", "pages": "Pages file",
+              "key": "Keynote file", "html": "web page", "json": "JSON file"}
+
+
+def speakable(text: str) -> str:
+    """What Qwen3-TTS can say: a path becomes its last name, "notes.txt" becomes "notes text
+    file" (spelled-out names and extensions made it speak nonsense for twenty seconds),
+    and digits grouped with commas lose the commas' pauses."""
+    import re
+    text = re.sub(r"(?:~|/Users/[^/\s]+)?(?:/[\w .-]+)+/([\w.-]+)", r"\1", text)
+
+    def name(m):
+        stem, ext = m.group(1), m.group(2).lower()
+        return f"{stem.replace('_', ' ').replace('-', ' ')} {EXTENSIONS.get(ext, ext + ' file')}"
+    text = re.sub(r"\b([\w-]+)\.([A-Za-z][A-Za-z0-9]{1,6})\b", name, text)
+    text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
+    return " ".join(text.split())
+
+
 class Mouth:
     def __init__(self, port: int, voice: str = "ryan", language: str | None = None, log=print):
         import sounddevice as sd
@@ -129,7 +151,7 @@ class Mouth:
     def say(self, text: str, kind: str = "say") -> None:
         """Speak `text` soon. A sentence still waiting is replaced, unless it is a task's
         answer (kind "done"), which is always spoken."""
-        text = " ".join(str(text).split())
+        text = speakable(str(text))
         if not text:
             return
         if kind != "done":

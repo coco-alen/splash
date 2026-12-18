@@ -25,7 +25,7 @@ from . import control
 from .control import Refused
 from .desktop import _document_line, windows_text
 from .expert import snapshot
-from .guard import APPS, BROWSER, SANDBOX, frontmost
+from .guard import BROWSER, SANDBOX, apps_text, frontmost
 from .planner import PlanAgent
 from .session import Session
 from .stream import Streamer
@@ -58,7 +58,7 @@ def system_prompt(anywhere: bool, browser: str, spoken: bool = False) -> str:
     from pathlib import Path
     files = (f"The user's files are in their home folder {Path.home()}." if anywhere else
              f"The task's files are in the folder {SANDBOX}.")
-    apps = ", ".join(sorted(a for a in APPS if a != BROWSER))
+    apps = apps_text()
     return f"""You operate a macOS desktop for the user. You see the screen as a stream of screenshots, newest last, each with the frontmost app, its windows and where its document is saved. Coordinates X Y are on a 0-1000 grid over the whole screen. When only part of the screen changed, you get just that part with its place on the grid; X Y still refers to the whole screen.
 
 Reply with command lines only, one per line, no other text:

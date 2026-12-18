@@ -33,8 +33,7 @@ from .runner import Run
 from .suite import ROOT
 
 # Never allowed, whatever --allow says: the agent's own controls and the user's secrets.
-HARD_DENY = {"Code", "Visual Studio Code", "Electron", "Terminal", "iTerm2", "Claude",
-             "ChatGPT", "Passwords", "System Settings", "Keychain Access"}
+HARD_DENY = guard.NEVER
 DEMO_PROFILE = ROOT / ".browser-profiles" / "demo"
 DEFAULT_EXPERT = "kimi-k3.1-pro:fast"
 INCO_ENV = Path.home() / ".config" / "inco.env"
@@ -129,6 +128,10 @@ def main(argv=None):
     p.add_argument("instruction")
     p.add_argument("--model-port", type=int, default=8101)
     p.add_argument("--port", type=int, default=8765, help="dashboard port")
+    p.add_argument("--all-apps", action="store_true",
+                   help="let the agent use every app except terminals, code editors, password, "
+                        "installer and system apps; it still never deletes, sends, pays, "
+                        "installs or signs in, and private apps' screens never go to the expert")
     p.add_argument("--allow", action="append", default=[], metavar="APP",
                    help="another app the agent may use (its name as the Dock shows it)")
     p.add_argument("--sandbox", action="store_true", help="edit files only in ~/cu-sandbox")
@@ -150,6 +153,8 @@ def main(argv=None):
     if not ApplicationServices.AXIsProcessTrusted():
         sys.exit("This needs Accessibility permission for the app running this terminal: "
                  "System Settings > Privacy & Security > Accessibility.")
+    if args.all_apps:
+        guard.allow_all()
     for app in args.allow:
         if app in HARD_DENY:
             sys.exit(f"{app} is never allowed")
@@ -192,7 +197,7 @@ def main(argv=None):
     run = Run(client, "do", "norm1000", 1.0, "demo")
     run.meta.update({"instruction": args.instruction, "session": session, "edge": bool(args.edge),
                      "planning": planning,
-                     "anywhere": g.anywhere, "allowed": sorted(guard.APPS)})
+                     "anywhere": g.anywhere, "allowed": sorted(guard.APPS), "all_apps": guard.APPS.everything})
     run._write_meta()
     print(("Kimi is consulted when the agent is stuck." if expert else
            "No large model (no Inco key found, or --no-expert)."))

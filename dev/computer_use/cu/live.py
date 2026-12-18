@@ -206,6 +206,10 @@ def main(argv=None):
     p.add_argument("--model-port", type=int, default=8101)
     p.add_argument("--model", default=MODEL, help="the model to serve if no server is up")
     p.add_argument("--port", type=int, default=8765, help="dashboard port")
+    p.add_argument("--all-apps", action="store_true",
+                   help="let the agent use every app except terminals, code editors, password, "
+                        "installer and system apps; it still never deletes, sends, pays, "
+                        "installs or signs in, and private apps' screens never go to the expert")
     p.add_argument("--allow", action="append", default=[], metavar="APP",
                    help="another app the agent may use (its name as the Dock shows it)")
     p.add_argument("--sandbox", action="store_true", help="edit files only in ~/cu-sandbox")
@@ -231,6 +235,8 @@ def main(argv=None):
     if not ApplicationServices.AXIsProcessTrusted():
         sys.exit("This needs Accessibility permission for the app running this terminal: "
                  "System Settings > Privacy & Security > Accessibility.")
+    if args.all_apps:
+        guard.allow_all()
     for app in args.allow:
         if app in HARD_DENY:
             sys.exit(f"{app} is never allowed")
@@ -260,7 +266,7 @@ def main(argv=None):
     agent = LineAgent(client, g, expert=expert)
     agent.stop_on_touch = False
     run = Run(client, "live", "norm1000", 1.0, "live")
-    run.meta.update({"planning": True, "anywhere": g.anywhere, "allowed": sorted(guard.APPS)})
+    run.meta.update({"planning": True, "anywhere": g.anywhere, "allowed": sorted(guard.APPS), "all_apps": guard.APPS.everything})
     run._write_meta()
     print(f"Model: {client.model} on port {args.model_port}; "
           + ("Kimi is asked when the agent is stuck." if expert else "no large model."))

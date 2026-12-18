@@ -25,8 +25,36 @@ EDGE = "Microsoft Edge"  # allowed only with Guard.edge, and then only in InPriv
 BROWSER = "Google Chrome for Testing"  # the agent's own browser (cu.browser.OWNER)
 # Display names, as the system reports the running apps (the iWork apps' bundles are named
 # "Numbers Creator Studio" and so on, but they run as Numbers, Pages and Keynote).
-APPS = {"Finder", "TextEdit", "Calculator", "Preview", "Numbers", "Pages", "Keynote",
-        BROWSER}
+
+
+class AppSet(set):
+    """The apps the agent may use. With `everything` set (`allow_all`, the user's --all-apps)
+    it holds every app but those in NEVER as well."""
+    everything = False
+
+    def __contains__(self, name) -> bool:
+        return set.__contains__(self, name) or (
+            self.everything and isinstance(name, str) and bool(name) and name not in NEVER
+            and " Helper" not in name)
+
+
+APPS = AppSet({"Finder", "TextEdit", "Calculator", "Preview", "Numbers", "Pages", "Keynote",
+               BROWSER})
+# Never used, not even with --all-apps: what runs this agent (terminals, editors, its own
+# assistant apps), what holds secrets or changes the system, and what installs software.
+NEVER = {"Code", "Visual Studio Code", "Cursor", "Windsurf", "Zed", "Xcode", "Electron",
+         "Terminal", "iTerm2", "Warp", "Ghostty", "Alacritty", "kitty", "WezTerm", "Hyper",
+         "Claude", "ChatGPT", "Passwords", "Keychain Access", "1Password", "Bitwarden",
+         "System Settings", "System Preferences", "App Store", "Installer", "Disk Utility",
+         "Activity Monitor", "Console", "Script Editor", "Automator", "Shortcuts",
+         "Migration Assistant", "Boot Camp Assistant", "Screen Sharing", "Tailscale",
+         "SecurityAgent", "coreautha", "UserNotificationCenter", "loginwindow", "Siri"}
+# Apps whose screens and window titles never leave the Mac (to the expert), even when the
+# agent may use them: the user's messages, mail, notes, photos, money and contacts.
+PRIVATE = {"Mail", "Messages", "Notes", "Calendar", "Reminders", "Photos", "Contacts",
+           "FaceTime", "WhatsApp", "WeChat", "Slack", "Telegram", "Signal", "Discord",
+           "Microsoft Outlook", "Microsoft Teams", "zoom.us", "Wallet", "Rippling",
+           "Google Chrome", "Safari", "Microsoft Edge", "Firefox", "Arc"}
 SYSTEM = {"Dock", "Spotlight", "SystemUIServer", "Control Center", "Window Server",
           "Open and Save Panel Service", "CoreServicesUIAgent", "QuickLookUIService",
           "TextInputMenuAgent", "TextInputSwitcher", "Notification Center", "loginwindow",
@@ -41,8 +69,14 @@ DESTRUCTIVE = ("move to trash", "delete", "empty trash", "erase", "remove", "dis
                "send", "submit payment", "buy", "purchase", "pay ", "place order with",
                "log out", "sign out", "shut down", "restart", "sleep", "lock screen",
                "force quit", "uninstall", "format")
-DOCK_ITEMS = {"Finder", "TextEdit", "Calculator", "Preview", "Numbers", "Pages", "Keynote",
-              "Numbers Creator Studio", "Pages Creator Studio", "Keynote Creator Studio"}
+DOCK_ITEMS = AppSet({"Finder", "TextEdit", "Calculator", "Preview", "Numbers", "Pages", "Keynote",
+              "Numbers Creator Studio", "Pages Creator Studio", "Keynote Creator Studio"})
+# Apps where Return (or cmd+Return) sends what was typed: a message leaves the Mac.
+SENDERS = {"Mail", "Messages", "Slack", "WhatsApp", "WeChat", "Telegram", "Signal",
+           "Discord", "Microsoft Outlook", "Microsoft Teams", "FaceTime"}
+# With every app open to it the agent also may not install, sign in, or move money.
+MORE_DESTRUCTIVE = ("install", "sign in", "log in", "transfer", "confirm", "authorize",
+                    "approve", "post", "publish", "share", "accept")
 BLOCKED_COMBOS = {"ctrl+cmd+q", "cmd+shift+q", "cmd+alt+shift+q", "cmd+alt+escape",
                   "cmd+shift+backspace", "cmd+alt+shift+backspace", "cmd+alt+backspace",
                   "ctrl+cmd+f",
@@ -54,6 +88,32 @@ COMBO_HINTS = {"cmd+shift+s": "on this Mac it starts a screenshot; use the File 
 OVERLAYS = {"Screenshot", "screencaptureui", "UserNotificationCenter", "Siri"}
 FINDER_EDITS = {"enter", "return", "backspace", "delete"}
 DOCUMENT_APPS = {"TextEdit", "Preview", "Numbers", "Pages", "Keynote"}
+
+
+def allow_all() -> None:
+    """--all-apps: every app but NEVER (the guard's other rules all stay)."""
+    APPS.everything = DOCK_ITEMS.everything = True
+    DENY.clear()
+    DENY.update(NEVER)
+
+
+def shareable(owner: str, front: str | None = None) -> bool:
+    """May this app's window (or its title) go to the expert, off this Mac? Normally the
+    allowed apps'; with every app allowed only the frontmost app's, and never a private one."""
+    if owner in PRIVATE or owner in NEVER:
+        return False
+    if APPS.everything:
+        return owner in APPS and owner not in OVERLAYS and \
+            owner == (front if front is not None else frontmost()[0])
+    return owner in APPS
+
+
+def apps_text() -> str:
+    """The apps the agent may use, as the prompts name them."""
+    if APPS.everything:
+        return ("any app on this Mac except terminals, code editors, password, installer "
+                "and system settings apps")
+    return ", ".join(sorted(a for a in set.__iter__(APPS) if a != BROWSER))
 
 
 def _canonical(combo: str) -> tuple[list[str], str]:
@@ -203,6 +263,8 @@ class Guard:
             return pid in self.browser_pids
         if owner.startswith("Open and Save Panel Service"):
             return True  # the system's open and save dialogs, shown as "... (Numbers)"
+        if owner in OVERLAYS or owner in LAUNCHERS:
+            return owner in SYSTEM
         return owner in APPS or owner in SYSTEM
 
     def _sandbox_web(self, owner: str, pid: int) -> bool:
@@ -266,7 +328,9 @@ class Guard:
                           "(press escape to close a pop-up)")
         label = " ".join(str(element.get(k, "")) for k in ("title", "description")).lower()
         if element.get("role") in ("AXMenuItem", "AXButton", "AXMenuButton") and \
-                any(word in label for word in DESTRUCTIVE) and not self._sandbox_web(owner, pid) \
+                any(word in label for word in DESTRUCTIVE + (MORE_DESTRUCTIVE if APPS.everything
+                                                              else ())) and \
+                not self._sandbox_web(owner, pid) \
                 and owner != "Calculator":  # its Delete key takes back a digit, nothing more
             raise Refused(f"'{label.strip()}' would delete, send or end something; this agent "
                           "may not do that without the user")
@@ -300,6 +364,9 @@ class Guard:
         if not self._owner_ok(name, pid) or self._front_window_owner() in DENY:
             raise Refused(f"keyboard input would go to {name}, which this agent may not use")
         role, subrole, window = focused(pid)
+        if text is not None and APPS.everything and name in SENDERS and "\n" in text:
+            raise Refused(f"a new line typed in {name} may send a message; write one line, "
+                          "and leave sending to the user")
         if text is not None and "AXSecureTextField" in (role, subrole):
             raise Refused("this agent never types into password fields; the user signs in")
         if name == EDGE and not edge_window_ok(pid, window):
@@ -311,6 +378,13 @@ class Guard:
             if full in BLOCKED_COMBOS:
                 hint = COMBO_HINTS.get(full)
                 raise Refused(f"{full} is not allowed" + (f": {hint}" if hint else ""))
+            if APPS.everything and name in SENDERS and (
+                    key in ("enter", "return") or full == "cmd+shift+d"):
+                raise Refused(f"in {name} {full} may send a message; this agent never sends "
+                              "anything: the user does")
+            if APPS.everything and name != "Finder" and name not in DOCUMENT_APPS and \
+                    "cmd" in mods and key in ("backspace", "forwarddelete"):
+                raise Refused(f"{full} deletes in {name}; this agent never deletes anything")
             if name == "Finder" and "cmd" in mods and key in ("backspace", "forwarddelete"):
                 raise Refused(f"{full} moves files to the Trash, which this agent may not do. To "
                               "move files, drag them, or copy them (cmd+c) and move them into "
