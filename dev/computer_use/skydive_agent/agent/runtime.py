@@ -1221,6 +1221,7 @@ class SkyDiveRuntime:
         task_gui_verbs: list[str] = []
         task_proof: list[str] = []  # what the system confirmed of the task's actions
         report_only = False  # verified complete: only the sentence for the user is still owed
+        claim_unchecked = False  # the fast model said "done" having done nothing: to be checked
 
         async def _reply_now(text: str, at_step: int) -> None:
             cmd = ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"')
@@ -1545,7 +1546,7 @@ class SkyDiveRuntime:
                         cmd_queue.put_nowait(instant_clear)
                     else:
                         def _enqueue(cmd: ActionCommand) -> None:
-                            nonlocal said_in_task, pending_reply, step_has_gui
+                            nonlocal said_in_task, pending_reply, step_has_gui, claim_unchecked
                             if cmd.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS):
                                 step_has_gui = True
                             # A task that touched the screen says nothing until the verifier has
@@ -1565,6 +1566,12 @@ class SkyDiveRuntime:
                                 text = str(cmd.args["text"]).strip()
                                 if hold:
                                     pending_reply = text
+                                elif source in ("voice", "text", "ws_text") and not proactive_watch and not report_only:
+                                    # "Done: ..." with nothing done in this task: a claim, not
+                                    # an answer (answers come by `say`). It is held and checked:
+                                    # "closed the previous tab" was once said with no action.
+                                    pending_reply = text
+                                    claim_unchecked = True
                                 else:
                                     cmd_queue.put_nowait(ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"'))
                             cmd_queue.put_nowait(cmd)
@@ -1850,6 +1857,8 @@ class SkyDiveRuntime:
                 ):
                     needs_reflect = False
 
+                if claim_unchecked and not task_gui_verbs:
+                    needs_reflect = True
                 if report_only:
                     needs_reflect = False  # (already verified: this turn only words the reply)
                 if not needs_reflect:
@@ -1882,6 +1891,12 @@ class SkyDiveRuntime:
                     loop_note = (
                         f"Fast executor waited {consecutive_waits} consecutive steps without acting. "
                         "Check the latest screen state and decide whether to act now or conclude."
+                    )
+                elif claim_unchecked and not task_gui_verbs:
+                    loop_note = (
+                        "The fast executor reported the request as done WITHOUT performing any action in this task. "
+                        "Check the State line and the screenshot: if what the user asked for is not already the case, set "
+                        "task_completed=false and plan the action; only if it truly is already so, set task_completed=true."
                     )
                 elif straight_to_verifier:
                     loop_note = (
