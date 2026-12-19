@@ -61,12 +61,47 @@ MASKED = ("- Screenshots show only the windows of the app in front; everything e
           "`open_app` rather than clicking on gray.\n")
 
 
+OWN = "Splash Skydive"  # the assistant's own app: its bar and settings are never the target
+
+
+def front_app() -> tuple[str, int]:
+    """The app the user is working in: the one in front, or, when the assistant's own window
+    is in front (its bar was typed into, its settings are open), the app right behind it.
+    With its Settings window in front, "search for ..." was once typed into that window."""
+    name, pid = guard.frontmost()
+    if name != OWN:
+        return name, pid
+    for info in guard.onscreen_windows():
+        b = info["kCGWindowBounds"]
+        if info.get("kCGWindowLayer", 0) == 0 and b["Width"] > 200 and b["Height"] > 150 and \
+                str(info.get("kCGWindowOwnerName", "")) not in (OWN, ""):
+            return str(info["kCGWindowOwnerName"]), int(info["kCGWindowOwnerPID"])
+    return name, pid
+
+
+def to_front() -> None:
+    """Before keys are sent: the user's app in front, not the assistant's own window."""
+    from AppKit import NSApplicationActivateIgnoringOtherApps, NSRunningApplication
+    if guard.frontmost()[0] != OWN:
+        return
+    name, pid = front_app()
+    if name == OWN:
+        return
+    app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+    if app is not None:
+        app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+        for _ in range(20):
+            time.sleep(0.03)
+            if guard.frontmost()[0] != OWN:
+                break
+
+
 def front_tabs():
     """The tab buttons of the front window, left to right: [(element, title, current)]."""
     import ApplicationServices as AX
 
     from cu.axtree import _attr
-    _, pid = guard.frontmost()
+    _, pid = front_app()
     window = _attr(AX.AXUIElementCreateApplication(pid), "AXFocusedWindow")
     from cu.axtree import _frame
     tabs, queue, seen, places = [], [(window, 0)] if window is not None else [], 0, set()
@@ -129,7 +164,7 @@ def click_text(label: str) -> str | None:
         return "click_text needs the text shown on the target"
     width, height = screen_points()
     table = Table(width, height, limit=800, budget=10 ** 7)
-    found = [e for e in table.read(guard.frontmost()[1]) if e.enabled and (e.label or e.value)
+    found = [e for e in table.read(front_app()[1]) if e.enabled and (e.label or e.value)
              and e.frame[2] > 1 and e.frame[3] > 1
              and -4 <= e.frame[0] < width and -4 <= e.frame[1] < height]
     names = [(e, norm(e.label)) for e in found]
@@ -162,7 +197,7 @@ def type_target() -> str | None:
     from cu.axtree import _attr
     from cu.desktop import screen_points
     from cu.elements import Table
-    name, pid = guard.frontmost()
+    name, pid = front_app()
     focus = _attr(AX.AXUIElementCreateApplication(pid), "AXFocusedUIElement")
     role = str(_attr(focus, "AXRole") or "") if focus is not None else ""
     if role in TEXT_ROLES or role not in ("AXWebArea", "AXLink", "AXButton", "AXImage",
@@ -206,7 +241,7 @@ def front_fields(limit_s: float = 0.12):
 
     from cu.axtree import _attr, _frame
     from cu.desktop import screen_points
-    _, pid = guard.frontmost()
+    _, pid = front_app()
     app = AX.AXUIElementCreateApplication(pid)
     if pid not in _WEB_AX:  # browsers show a page's elements only once asked (Chromium, Electron)
         _WEB_AX.add(pid)
@@ -255,7 +290,7 @@ def state_line() -> str:
     them), its window count and the other open apps."""
     from cu.desktop import app_state
     try:
-        name = guard.frontmost()[0]
+        name = front_app()[0]
         rest = re.sub(r"\. (Tabs of the front .*? window, left to right: .*?\)|The front .*? "
                       r"window has one tab)(?=\. |$)", "", app_state(), flags=re.S)
         tabs = front_tabs()
@@ -296,7 +331,7 @@ def with_state():
         out = []
         for cmd in commands:
             text = str(cmd.args.get("text", "")) if cmd.verb == "say" else ""
-            both = re.match(r'(.*?)"\s*(?:and|then|,|;)?\s*done\s+"?(.*)$', text, re.S)
+            both = re.match(r'(.*?)"\s*(?:and|then|,|;)?\s*done\b\s*"?(.*)$', text, re.S)
             if both:
                 out.append(ActionCommand(verb="say", args={"text": both.group(1)},
                                          raw=f'say "{both.group(1)}"'))
@@ -329,6 +364,12 @@ def with_state():
 
     def tabbed(execute):
         async def run(self, cmd, frame):
+            if cmd.verb in ("type", "press", "hotkey", "type_in", "select_tab", "close_tab",
+                            "click_text"):
+                try:
+                    to_front()
+                except Exception:
+                    pass
             if cmd.verb == "type":
                 try:
                     problem = type_target()
