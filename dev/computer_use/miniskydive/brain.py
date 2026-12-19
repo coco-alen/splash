@@ -25,6 +25,7 @@ import concurrent.futures
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -98,6 +99,28 @@ def with_state():
             text = text + "\n" + state_line()
         return append(self, text, **kwargs)
     SkyDiveRuntime.__init__, SharedKVCacheMemory32K.append_user = init, append_user
+
+    # The local model sometimes writes `say "..." and done "..."` on one line, which the
+    # parser takes as one long reply (shown, and spoken): split it back into two commands.
+    from skydive_agent.actions.parser import LineActionParser
+    from skydive_agent.types import ActionCommand
+
+    def split(commands):
+        out = []
+        for cmd in commands:
+            text = str(cmd.args.get("text", "")) if cmd.verb == "say" else ""
+            both = re.match(r'(.*?)"\s*(?:and|then|,|;)?\s*done\s+"?(.*)$', text, re.S)
+            if both:
+                out.append(ActionCommand(verb="say", args={"text": both.group(1)},
+                                         raw=f'say "{both.group(1)}"'))
+                out.append(ActionCommand(verb="done", args={"text": both.group(2)},
+                                         raw=f'done "{both.group(2)}"'))
+            else:
+                out.append(cmd)
+        return out
+    feed, flush = LineActionParser.feed, LineActionParser.flush
+    LineActionParser.feed = lambda self, delta: split(feed(self, delta))
+    LineActionParser.flush = lambda self: split(flush(self))
     SkyDiveRuntime._splash = True
     guard.allow_all()  # (only so that every open app may be named in the State line)
 
@@ -299,7 +322,10 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
     agent.proactive_screen_watch, agent.think_frame_interval_ms = True, 220
     llm = Llm(cfg.llm, slow_llm)
     if not guarded:
-        return SkyDiveRuntime(cfg, llm=llm)
+        # cu's capture (ScreenCaptureKit, about 60 ms) where MiniSkydive's own, without its
+        # app, takes 5.5 s a frame here (CGDisplayCreateImage). The app sends its own frames.
+        return SkyDiveRuntime(cfg, llm=llm, frame_provider=frames(
+            False, agent.watch_max_edge, agent.jpeg_quality))
     agent.allow_slow_bash = False
     guard.allow_all()
     rt = SkyDiveRuntime(cfg, llm=llm, executor=Guarded(hosted),
