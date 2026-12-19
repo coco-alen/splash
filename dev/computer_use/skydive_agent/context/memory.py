@@ -403,11 +403,15 @@ class SharedKVCacheMemory32K:
         if not frame_list:
             return {"role": role, "content": text}
         parts: list[dict[str, Any]] = []
-        if text:
-            parts.append({"type": "text", "text": text})
         for fr in frame_list:
             parts.append({"type": "image_url", "image_url": {"url": fr.data_url()}})
+        if text:  # after the images: a frame can then be in the KV cache before the words are known
+            parts.append({"type": "text", "text": text})
         return {"role": role, "content": parts}
+
+    def has_frame(self, seq: int) -> bool:
+        """Whether the screenshot `seq` is still in the conversation the model is sent."""
+        return any(fr.seq == seq for turn in self._turns for fr in turn.all_frames())
 
     def stats(self) -> dict[str, Any]:
         sys_tok = estimate_text_tokens(self.system_prompt)

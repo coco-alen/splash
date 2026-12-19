@@ -61,20 +61,6 @@ MASKED = ("- Screenshots show only the windows of the app in front; everything e
           "`open_app` rather than clicking on gray.\n")
 
 
-# What cu live gives its model and MiniSkydive does not (LIVE.md, "history and state"): the
-# state a screenshot does not show, and what a request does and does not cover. Added to
-# MiniSkydive's prompt and to each turn; --stock leaves both out.
-RULES = """
-Understanding the request (both modes):
-- Each turn ends with a `State:` line read from the system, not from the picture: the app in front, the tabs of its front window left to right with the current one marked, how many windows it has, the other open apps. Trust it for which tabs and windows exist, and compare it with the State of earlier turns to see what your actions changed.
-- Do what was asked and no more. Stay in the app, window and tab in use. Never quit an app, close or reload other tabs or windows, or move to another app unless the request says so.
-- "The previous / last / other one" (page, tab, window, document, file) is the one that was in use BEFORE the current one, as the turns above show: never the current one. `hotkey cmd+w` closes the CURRENT tab or window, so it is wrong for "the previous one": click the close button on that tab itself (in a tab bar it appears when the pointer is over the tab: `move` there first), or switch to it, close it, and return to where the user was.
-- Tabs have two commands of their own here, for any app with a tab bar (browsers, Finder, editors): `select_tab N` and `close_tab N`, where N is the tab's number in the State line. Always use them instead of clicking in a tab bar or pressing cmd+w: `close_tab N` closes exactly that tab and leaves the user on the tab they were on.
-- `open_url` already opens its page in a new tab: do not press cmd+t before it (that leaves a blank tab behind).
-- In LOW_THINK_REFLECT, check the State line: the task is complete only if the thing the user named changed, and nothing else did. If the wrong tab, window or file was closed or changed, the task is NOT complete: plan to restore it (cmd+shift+t reopens a closed browser tab) and then do what was asked.
-"""
-
-
 def front_tabs():
     """The tab buttons of the front window, left to right: [(element, title, current)]."""
     import ApplicationServices as AX
@@ -126,6 +112,40 @@ def tab_command(verb: str, n: int) -> str | None:
     return None
 
 
+def click_text(label: str) -> str | None:
+    """Click what shows `label` in the app in front, found in its Accessibility tree: exact
+    where a coordinate from the local model is not (15 of 24 on a web page, 22 of 24 in
+    Finder, with normalized coordinates; far worse with pixels). Returns an error or None."""
+    import difflib
+
+    from cu import control
+    from cu.desktop import screen_points
+    from cu.elements import Table
+
+    def norm(text):
+        return re.sub(r"\s+", " ", text or "").strip().lower()
+    want = norm(label)
+    if not want:
+        return "click_text needs the text shown on the target"
+    width, height = screen_points()
+    table = Table(width, height, limit=800, budget=10 ** 7)
+    found = [e for e in table.read(guard.frontmost()[1]) if e.enabled and (e.label or e.value)
+             and e.frame[2] > 1 and e.frame[3] > 1
+             and -4 <= e.frame[0] < width and -4 <= e.frame[1] < height]
+    names = [(e, norm(e.label)) for e in found]
+    match = [e for e, n in names if n == want] or [e for e, n in names if n.startswith(want)] \
+        or [e for e, n in names if want in n] or [e for e in found if norm(e.value) == want]
+    if not match:
+        near = difflib.get_close_matches(want, sorted({n for _, n in names if n}), n=6, cutoff=0.5)
+        return f"nothing in front shows {label!r}" + (
+            f"; closest labels: {', '.join(repr(n) for n in near)}" if near else
+            "; use click X Y on what you see")
+    match.sort(key=lambda e: (not e.in_menu, e.frame[1], e.frame[0]))  # an open menu first
+    x, y = match[0].center
+    control.click(x, y)
+    return None
+
+
 def state_line() -> str:
     """The front app, its front window's tabs (numbered as select_tab and close_tab take
     them), its window count and the other open apps."""
@@ -153,17 +173,13 @@ def with_state():
     from skydive_agent.context.memory import SharedKVCacheMemory32K
     if getattr(SkyDiveRuntime, "_splash", False):
         return
-    made, append = SkyDiveRuntime.__init__, SharedKVCacheMemory32K.append_user
-
-    def init(self, *args, **kwargs):
-        made(self, *args, **kwargs)
-        self.memory.system_prompt += RULES
+    append = SharedKVCacheMemory32K.append_user
 
     def append_user(self, text, **kwargs):
         if text.startswith("[MODE:") and threading.current_thread() is threading.main_thread():
             text = text + "\n" + state_line()
         return append(self, text, **kwargs)
-    SkyDiveRuntime.__init__, SharedKVCacheMemory32K.append_user = init, append_user
+    SharedKVCacheMemory32K.append_user = append_user
 
     # The local model sometimes writes `say "..." and done "..."` on one line, which the
     # parser takes as one long reply (shown, and spoken): split it back into two commands.
@@ -190,6 +206,10 @@ def with_state():
     def consume_line(self, line):
         line = re.sub(r"\s*</?(tool_call|tool_response|think)\b.*$", "", line)  # stray tags
         line = line.strip().strip("`").strip()  # the plan quotes commands in backticks
+        label = re.match(r"(?:click_text|click)\s+[\"“'](.+?)[\"”']\s*$", line)
+        if label:  # (`click "label"` with no coordinates is the same thing)
+            return [ActionCommand(verb="click_text", args={"text": label.group(1)},
+                                  raw=f'click_text "{label.group(1)}"')]
         tab = re.match(r"(select_tab|close_tab)\s+\"?(\d+)\"?\s*\.?$", line)
         if tab:
             return [ActionCommand(verb=tab.group(1), args={"n": int(tab.group(2))},
@@ -199,11 +219,12 @@ def with_state():
 
     def tabbed(execute):
         async def run(self, cmd, frame):
-            if cmd.verb not in ("select_tab", "close_tab"):
+            if cmd.verb not in ("select_tab", "close_tab", "click_text"):
                 return await execute(self, cmd, frame)
             start = time.perf_counter()
             try:
-                error = tab_command(cmd.verb, int(cmd.args["n"]))
+                error = click_text(str(cmd.args.get("text", ""))) if cmd.verb == "click_text" \
+                    else tab_command(cmd.verb, int(cmd.args["n"]))
             except Exception as problem:
                 error = str(problem)
             return ActionResult(command=cmd, ok=error is None, error=error,
@@ -421,6 +442,10 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
     agent = cfg.agent  # the values of MiniSkydive's config.toml
     agent.dry_run, agent.reflect_mode, agent.auto_capture_screen = False, "always", True
     agent.post_action_settle_ms, agent.watch_max_edge, agent.jpeg_quality = 180, 1280, 60
+    if not stock:
+        # The local model places a point well only in normalized coordinates (22/24 against
+        # 6/24 in pixels, on Finder); a 1024-wide frame costs it 0.6 s where 1280 costs 0.9.
+        agent.coord_space, agent.reflect_mode, agent.watch_max_edge = "normalized", "auto", 1024
     agent.proactive_screen_watch, agent.think_frame_interval_ms = True, 220
     llm = Llm(cfg.llm, slow_llm)
     if not guarded:

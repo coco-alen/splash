@@ -86,6 +86,7 @@ class SkyDiveRuntime:
         self._fresh_frame_provider = fresh_frame_provider
 
         self._latest_frame: ScreenFrame | None = None
+        self._seen_frame: ScreenFrame | None = None  # the newest screenshot in the model's history
         self._initial_frame_recorded: bool = False
         self._frame_seq: int = getattr(self.history, "last_frame_seq", 0)
         if self.cfg.context.restore_recent_memory and hasattr(self.history, "build_startup_digest"):
@@ -942,7 +943,28 @@ class SkyDiveRuntime:
         else:
             initial_frame = self._latest_frame
 
+        # The screen as the model last saw it (the live watch feeds it every change): when the
+        # screen has not changed since, that screenshot is not sent again, and the first
+        # action costs only the request's words (0.1-0.2 s to first token against 0.6-0.9 s).
+        frame_seen = False
+        if (
+            not instant_clear and not proactive_watch and not early_partial
+            and self._frame_provider is not None
+            and self._seen_frame is not None
+            and self.memory.has_frame(self._seen_frame.seq)
+        ):
+            cand = initial_frame if (initial_frame is not None and initial_frame.seq != self._seen_frame.seq) else None
+            if cand is None:
+                frame_seen = True
+            elif await asyncio.to_thread(self._visual_diff_ratio, self._seen_frame.jpeg_bytes, cand.jpeg_bytes) < 0.012:
+                frame_seen = True
+            if frame_seen:
+                initial_frame = self._seen_frame
+                self._latest_frame = self._seen_frame
+
         step = 0
+        said_in_task = False
+        task_gui_verbs: list[str] = []
         burst_steps = 0
         all_steps: list[dict[str, Any]] = []
         burst_action_results: list[ActionResult] = []
@@ -1043,11 +1065,16 @@ class SkyDiveRuntime:
                         + _FAST_OUTPUT
                     )
                 elif step == 1:
-                    attach_frame = initial_frame
+                    attach_frame = None if frame_seen else initial_frame
+                    seen_note = (
+                        f"The screen has not changed: the latest screenshot above (seq={initial_frame.seq}) is the current screen.\n"
+                        if frame_seen and initial_frame is not None else ""
+                    )
                     fast_user_text = (
                         f"[MODE: FAST_ACTION]\n"
                         f"Timestamp: {format_ts()}\n"
                         f"New user request ({source}): {goal}\n"
+                        f"{seen_note}"
                         f"{_res_note(attach_frame)}"
                         f"Step: {step}/{self.cfg.agent.max_steps_per_task}\n"
                         + _FAST_OUTPUT
@@ -1149,6 +1176,7 @@ class SkyDiveRuntime:
                 latest_attached = attach_extra_frames[-1] if attach_extra_frames else attach_frame
                 if latest_attached is not None:
                     self._last_visual_seq_seen = latest_attached.seq
+                    self._seen_frame = latest_attached
                 post_action_stale_note = ""
                 evicted_fast = self.memory.append_user(
                     fast_user_text,
@@ -1235,15 +1263,29 @@ class SkyDiveRuntime:
                         raw_chunks.append(instant_clear.raw)
                         cmd_queue.put_nowait(instant_clear)
                     else:
+                        def _enqueue(cmd: ActionCommand) -> None:
+                            nonlocal said_in_task
+                            if cmd.verb == "say":
+                                said_in_task = True
+                            elif (
+                                cmd.verb == "done" and not said_in_task and not early_partial
+                                and str(cmd.args.get("text", "")).strip().lower() not in ("", "answered", "watching", "not for me")
+                            ):
+                                # `done "..."` is the reply the user sees and hears
+                                said_in_task = True
+                                text = str(cmd.args["text"]).strip()
+                                cmd_queue.put_nowait(ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"'))
+                            cmd_queue.put_nowait(cmd)
+
                         async for delta in self.llm.stream_fast_action(action_messages):
                             if self._cancel_event.is_set():
                                 break
                             raw_chunks.append(delta)
                             for cmd in parser.feed(delta):
-                                cmd_queue.put_nowait(cmd)
+                                _enqueue(cmd)
                         if not self._cancel_event.is_set():
                             for cmd in parser.flush():
-                                cmd_queue.put_nowait(cmd)
+                                _enqueue(cmd)
                     cmd_queue.put_nowait(None)
                     await worker
                 except BaseException:
@@ -1336,6 +1378,10 @@ class SkyDiveRuntime:
                 fast_escalated = any(r.command.verb == "escalate" for r in step_results)
                 if had_gui_action:
                     any_gui_executed_in_task = True
+                task_gui_verbs.extend(
+                    r.command.verb for r in step_results
+                    if r.command.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS)
+                )
                 if had_gui_action and not is_pure_wait and self.cfg.agent.post_action_settle_ms > 0 and not self.cfg.agent.dry_run:
                     await asyncio.sleep(self.cfg.agent.post_action_settle_ms / 1000.0)
 
@@ -1421,10 +1467,18 @@ class SkyDiveRuntime:
                 had_error = any(not r.ok for r in burst_action_results)
                 hit_burst_cap = (burst_steps >= max(1, self.cfg.agent.fast_burst_max_steps)) and not fast_emitted_done
                 empty_stop = not step_results
-                fast_gave_up_noop = (not has_real_action) and (not proactive_watch)
+                # Speech that asks for nothing (other people, thinking aloud) gets `noop`: no reply.
+                fast_gave_up_noop = (not has_real_action) and (not proactive_watch) and source != "voice"
+                # "auto": a task that only opened an app or a page, or only scrolled, is not
+                # sent to the verifier (2-5 s); everything else that touched the GUI is.
+                trivial = (
+                    self.cfg.agent.reflect_mode.lower() == "auto"
+                    and len(task_gui_verbs) <= 2
+                    and all(v in ("open_app", "open_url", "scroll", "move") for v in task_gui_verbs)
+                )
                 needs_reflect = (
                     self.cfg.agent.reflect_mode.lower() == "always"
-                    or any_gui_executed_in_task
+                    or (any_gui_executed_in_task and not trivial)
                     or fast_escalated
                     or fast_gave_up_noop
                     or had_error
