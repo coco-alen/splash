@@ -642,6 +642,12 @@ class SkyDiveRuntime:
             r"previous|last|other|上一|前一|另|其他|别的|所有|all\b", goal, _re.IGNORECASE)
 
     @staticmethod
+    def _previous_one(goal: str) -> bool:
+        """The request names the one in use before the current one."""
+        import re as _re
+        return bool(_re.search(r"\bprevious\b|\blast (tab|page|one)\b|上一个|上个|前一个|刚才那个|之前的?那个", goal, _re.IGNORECASE))
+
+    @staticmethod
     def _spoken(text: str) -> str:
         """A transcript reduced to its words: what was heard at the pause and at the end of
         the sentence differ in punctuation at most."""
@@ -1656,6 +1662,7 @@ class SkyDiveRuntime:
                     r.note for r in step_results
                     if r.note.startswith("verified:")
                     or (r.note.startswith("verified-current:") and self._this_one(goal))
+                    or (r.note.startswith("verified-previous:") and self._previous_one(goal))
                 )
                 if had_gui_action and not is_pure_wait and self.cfg.agent.post_action_settle_ms > 0 and not self.cfg.agent.dry_run:
                     await asyncio.sleep(self.cfg.agent.post_action_settle_ms / 1000.0)
@@ -1719,9 +1726,13 @@ class SkyDiveRuntime:
                 straight_to_verifier = (
                     self.cfg.agent.reflect_mode.lower() == "auto"
                     and not fast_emitted_done and had_gui_action
+                    # (a request with several parts is left to run: asking after its first
+                    # step cost a 3 s plan that the next step did not need)
+                    and self._one_thing(goal)
                     and not any(
                         r.note.startswith("verified:")
                         or (r.note.startswith("verified-current:") and self._this_one(goal))
+                        or (r.note.startswith("verified-previous:") and self._previous_one(goal))
                         for r in step_results
                     )
                     # the task's first action, whichever step it came in

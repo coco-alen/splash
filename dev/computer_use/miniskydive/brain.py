@@ -594,7 +594,13 @@ def with_state():
                         if len(after) == len(before) - 1 or (len(before) == 1 and not after):
                             # (only "close this one" is settled by it: which tab was meant
                             # by "the previous one" is still a judgment)
-                            kind = "verified-current" if before[n - 1][2] else "closed"
+                            trail = _TAB_TRAIL.get(front_app()[0], [])
+                            now = next((t[1] for t in before if t[2]), "")
+                            titles = [t[1] for t in before]
+                            was = next((t for t in reversed(trail) if t != now and t in titles), None)
+                            kind = "verified-current" if before[n - 1][2] else (
+                                "verified-previous" if was is not None and before[n - 1][1] == was
+                                else "closed")
                             note = f"{kind}: the tab {before[n - 1][1][:40]!r} is closed"
                 if error is None and note:
                     return ActionResult(command=cmd, ok=True, note=note,
