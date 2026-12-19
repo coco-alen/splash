@@ -1222,6 +1222,7 @@ class SkyDiveRuntime:
         task_proof: list[str] = []  # what the system confirmed of the task's actions
         report_only = False  # verified complete: only the sentence for the user is still owed
         claim_unchecked = False  # the fast model said "done" having done nothing: to be checked
+        last_shortcut = ""  # the command-key shortcut pressed last in this task
 
         async def _reply_now(text: str, at_step: int) -> None:
             cmd = ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"')
@@ -1461,6 +1462,7 @@ class SkyDiveRuntime:
                 cmd_queue: asyncio.Queue[ActionCommand | None] = asyncio.Queue()
 
                 async def executor_worker() -> None:
+                    nonlocal last_shortcut
                     while True:
                         cmd = await cmd_queue.get()
                         if cmd is None:
@@ -1482,6 +1484,22 @@ class SkyDiveRuntime:
                             )
                             step_results.append(res)
                             continue
+                        shortcut = "+".join(str(k).lower() for k in cmd.args.get("keys") or []) if cmd.verb in ("press", "hotkey") else ""
+                        if shortcut and "cmd" in shortcut and shortcut == last_shortcut:
+                            # The same command-key shortcut twice running: the second undoes or
+                            # doubles the first (Finder's Documents was "not shown" after two).
+                            res = ActionResult(
+                                command=cmd, ok=False,
+                                error=f"{shortcut} was pressed a moment ago: it is not pressed again. Look at the screen: "
+                                      "if it did what was wanted go on (or `done`); if not, use the menu bar with click_text",
+                            )
+                            step_results.append(res)
+                            await self._emit("action.result", step=step, **res.to_dict())
+                            continue
+                        if shortcut:
+                            last_shortcut = shortcut
+                        elif cmd.verb not in ("say", "done", "noop", "wait"):
+                            last_shortcut = ""
                         if (
                             cmd.verb == "close_tab"
                             and ("close_tab" in task_gui_verbs or any(r.command.verb == "close_tab" and r.ok for r in step_results))
