@@ -1294,6 +1294,7 @@ class SkyDiveRuntime:
         reply_owed = False  # one confirmed action was the whole request: the next turn is the sentence alone
         claim_unchecked = False  # the fast model said "done" having done nothing: to be checked
         last_shortcut = ""  # the command-key shortcut pressed last in this task
+        last_confirmed = ""  # the action just carried out, if the system confirmed it
         last_proven = False  # the task's latest action was confirmed by the system
         all_proven = True  # ... and so was every action before it
 
@@ -1556,7 +1557,7 @@ class SkyDiveRuntime:
                 cmd_queue: asyncio.Queue[ActionCommand | None] = asyncio.Queue()
 
                 async def executor_worker() -> None:
-                    nonlocal last_shortcut
+                    nonlocal last_shortcut, last_confirmed
                     while True:
                         cmd = await cmd_queue.get()
                         if cmd is None:
@@ -1605,6 +1606,16 @@ class SkyDiveRuntime:
                                 command=cmd, ok=False,
                                 error=f"{shortcut} was pressed a moment ago: it is not pressed again. Look at the screen: "
                                       "if it did what was wanted go on (or `done`); if not, use the menu bar with click_text",
+                            )
+                            step_results.append(res)
+                            await self._emit("action.result", step=step, **res.to_dict())
+                            continue
+                        if cmd.verb == "menu" and cmd.raw.strip() == last_confirmed:
+                            # The same menu command again right after the system confirmed it
+                            # took effect: not run a second time, and no failure either.
+                            res = ActionResult(
+                                command=cmd, ok=True, simulated=True,
+                                note="not run: this was already done a moment ago and the system confirmed it; `done` if that completes the request",
                             )
                             step_results.append(res)
                             await self._emit("action.result", step=step, **res.to_dict())
@@ -1665,6 +1676,8 @@ class SkyDiveRuntime:
                             )
                         else:
                             res = await self._execute_tracked(cmd, self._latest_frame)
+                        if cmd.verb not in ("say", "done", "noop", "wait"):
+                            last_confirmed = cmd.raw.strip() if (res.ok and (res.note or "").startswith("verified")) else ""
                         step_results.append(res)
                         await self._emit("action.result", step=step, **res.to_dict())
                         if cmd.verb == "say" and str(cmd.args.get("text", "")).strip():

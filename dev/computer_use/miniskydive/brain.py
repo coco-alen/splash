@@ -158,6 +158,21 @@ def menu_bar() -> list[str]:
     return [n for n in names if n and n != "Apple"]
 
 
+def menu_items(menu: str) -> list[str]:
+    """The items of one of the front app's menus, as it names them."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr
+    bar = _attr(AX.AXUIElementCreateApplication(front_app()[1]), "AXMenuBar")
+    for item in (_attr(bar, "AXChildren") or []) if bar is not None else []:
+        if str(_attr(item, "AXTitle") or "") == menu:
+            names = [str(_attr(entry, "AXTitle") or "")
+                     for sub in (_attr(item, "AXChildren") or [])
+                     for entry in (_attr(sub, "AXChildren") or [])]
+            return [n for n in names if n]
+    return []
+
+
 AT_EDGE_DIFF = [0.0]
 
 
@@ -843,6 +858,10 @@ def with_state():
                                     error = (f"the menu bar has no {str(label)!r}: its menus are "
                                              + ", ".join(names) + ". Use these names as written")
                             else:  # (the menu is open and the item is not in it: closed again)
+                                items = menu_items(str(cmd.args["path"][depth - 1]))
+                                if items:
+                                    error = (f"the {cmd.args['path'][depth - 1]} menu has no {str(label)!r}: its items are "
+                                             + ", ".join(items[:30]) + ". Use these names as written")
                                 try:
                                     press_keys("escape")
                                 except Exception:
