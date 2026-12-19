@@ -442,6 +442,20 @@ def state_line() -> str:
             if before is not None:
                 listed += (f" Before the current tab the user was on tab {titles.index(before) + 1} "
                            f"{before[:40]!r}: that is \"the previous tab/page\" (上一个).")
+        if len(tabs) <= 1:
+            # One tab (no tab bar): the window's title is what was "current", so that a tab
+            # opened next has a "previous" (Finder's Documents, before a new tab, was not
+            # remembered, and closing it had to be checked by the verifier).
+            import ApplicationServices as AX
+
+            from cu.axtree import _attr
+            window = _attr(AX.AXUIElementCreateApplication(front_app()[1]), "AXFocusedWindow")
+            title = re.sub(r" - (Sleeping|Memory usage).*$", "", str(_attr(window, "AXTitle") or "")) \
+                if window is not None else ""
+            trail = _TAB_TRAIL.setdefault(name, [])
+            if title and (not trail or trail[-1] != title):
+                trail.append(title)
+                del trail[:-8]
         fields = front_fields()
         typed = ""
         if fields:
