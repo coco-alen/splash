@@ -333,8 +333,8 @@ def with_state():
             text = str(cmd.args.get("text", "")) if cmd.verb == "say" else ""
             both = re.match(r'(.*?)"\s*(?:and|then|,|;)?\s*done\b\s*"?(.*)$', text, re.S)
             if both:
-                out.append(ActionCommand(verb="say", args={"text": both.group(1)},
-                                         raw=f'say "{both.group(1)}"'))
+                said = both.group(1).strip().strip('"“”').strip()
+                out.append(ActionCommand(verb="say", args={"text": said}, raw=f'say "{said}"'))
                 out.append(ActionCommand(verb="done", args={"text": both.group(2)},
                                          raw=f'done "{both.group(2)}"'))
             else:
