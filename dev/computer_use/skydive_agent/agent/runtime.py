@@ -1868,6 +1868,21 @@ class SkyDiveRuntime:
                                 self._unaddressed_at = time.monotonic()
                                 cmd_queue.put_nowait(ActionCommand(verb="noop", args={}, raw="noop"))
                                 return
+                            if (
+                                cmd.verb in ("say", "done") and source == "voice" and not proactive_watch and not hold
+                                and not report_only and not task_gui_verbs
+                                and str(cmd.args.get("text", "")).strip()
+                                and not (self._commands(goal) or self._asks(goal))
+                            ):
+                                # Words that neither ask nor tell the assistant anything are not
+                                # answered: it does not join a conversation. (Just after a start,
+                                # with nothing yet known of the room, it replied four times to
+                                # two people talking about moving house: "嗯嗯，听起来…你最后是
+                                # 怎么想的呀？")
+                                self._unaddressed_at = time.monotonic()
+                                self.note_room_talk()
+                                cmd_queue.put_nowait(ActionCommand(verb="noop", args={}, raw="noop"))
+                                return
                             if cmd.verb == "say":
                                 said_in_task = True
                                 if hold:
