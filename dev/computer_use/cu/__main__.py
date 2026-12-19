@@ -17,6 +17,9 @@ def main():
     if sys.argv[1:2] == ["voicetest"]:  # spoken commands in place of the microphone
         from .voicetest import run
         sys.exit(run(sys.argv[2:]))
+    if sys.argv[1:2] == ["harness"]:  # the harness timed with no model (cu/harness.py)
+        from .harness import main as harness
+        sys.exit(harness(sys.argv[2:]))
     if sys.argv[1:2] == ["live"]:  # task after task, in one session (cu/live.py)
         from .live import main as live
         sys.exit(live(sys.argv[2:]))

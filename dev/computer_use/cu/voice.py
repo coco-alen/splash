@@ -481,10 +481,23 @@ class Ears:
         samples = self.np.frombuffer(block, dtype=self.np.int16).astype(self.np.float32)
         return float(self.np.sqrt(self.np.mean(samples * samples))) if len(samples) else 0.0
 
+    # The modifier keys' own bits in an event's flags (IOLLEvent.h): which Option, not just
+    # that one is down.
+    DEVICE_FLAGS = {61: 0x40, 54: 0x10, 60: 0x04, 58: 0x20, 55: 0x08, 56: 0x02, 59: 0x01,
+                    62: 0x2000, 63: 0x800000}
+
     def _key_down(self) -> bool:
+        """Whether the talk key is held, asked three ways (a live session never saw the key
+        through the first alone): the key's state on the hardware and in the session, and
+        for a modifier key its bit in the current flags."""
         import Quartz
-        return bool(Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateHIDSystemState,
-                                                 self.talk_key))
+        bit = self.DEVICE_FLAGS.get(self.talk_key, 0)
+        for source in (Quartz.kCGEventSourceStateHIDSystemState,
+                       Quartz.kCGEventSourceStateCombinedSessionState):
+            if Quartz.CGEventSourceKeyState(source, self.talk_key) or \
+                    (bit and Quartz.CGEventSourceFlagsState(source) & bit):
+                return True
+        return False
 
     def _run(self):
         before: list[bytes] = []  # the last 0.3 s, so an utterance keeps its first sound
@@ -497,7 +510,8 @@ class Ears:
         partial_at = 0  # blocks of speech when the last partial was started
         lead_in, lead_until = "", 0.0  # a lone "No," held for what follows it
         silent_since = time.monotonic()
-        warned = False
+        warned = warned_key = False
+        self.key_seen = False
 
         def reset():
             nonlocal speech, loud_run, quiet_run, voiced, blip, peak, guess, offered, \
@@ -581,6 +595,7 @@ class Ears:
 
             if self.talk_key is not None:  # push-to-talk: the key says when, not the level
                 if self._key_down():
+                    self.key_seen = True
                     if not speech:
                         if self.mouth is not None:
                             self.mouth.stop()
@@ -597,7 +612,16 @@ class Ears:
                     if quiet_run >= 8 or level <= max(self.floor * 2.0, 120.0):
                         finish(quiet_run * BLOCK / RATE)  # no silence to wait out
                 else:
-                    self.floor = 0.95 * self.floor + 0.05 * level
+                    if level > max(self.floor * 6.0, 400.0):
+                        loud_run += 1
+                        if loud_run == 25 and not self.key_seen and not warned_key:
+                            warned_key = True  # 0.75 s of voice, and the key never seen
+                            self.log("\r  I hear a voice, but the talk key is not down "
+                                     "(hold it while you speak). If you are holding it, run "
+                                     "`python -m cu live --test-key`, or use --open-mic.")
+                    else:
+                        loud_run = 0
+                        self.floor = 0.95 * self.floor + 0.05 * level
                     before = (before + [block])[-10:]
                 continue
 

@@ -47,6 +47,27 @@ def snapshot() -> dict:
     return {"windows": onscreen_windows(), "front": None}
 
 
+def _edge_private(info: dict, frames: dict) -> bool:
+    """Whether this Edge window (a window-server row) is an InPrivate one, by its frame
+    among the app's Accessibility windows titled "... (InPrivate)"."""
+    import ApplicationServices as AX
+
+    from .axtree import _attr, _frame
+    from .guard import inprivate
+    pid = info.get("kCGWindowOwnerPID")
+    if pid not in frames:
+        try:
+            app = AX.AXUIElementCreateApplication(pid)
+            frames[pid] = [_frame(w) for w in (_attr(app, "AXWindows") or [])
+                           if inprivate(str(_attr(w, "AXTitle") or ""))]
+        except Exception:
+            frames[pid] = []
+    b = info["kCGWindowBounds"]
+    return any(f and abs(f[0] - b["X"]) < 3 and abs(f[1] - b["Y"]) < 3 and
+               abs(f[2] - b["Width"]) < 3 and abs(f[3] - b["Height"]) < 3
+               for f in frames[pid])
+
+
 def masked(shot: Image.Image, width: int, height: int,
            at: dict | None = None, share=None) -> tuple[Image.Image, list[str]]:
     """The screenshot with everything outside the allowed apps' windows blanked. `at` is the
@@ -60,6 +81,7 @@ def masked(shot: Image.Image, width: int, height: int,
     sx, sy = shot.width / width, shot.height / height
     keep_names = _sandbox_names()
     hidden, bar = [], 25.0
+    edge_frames: dict = {}  # pid -> the frames of Edge's InPrivate windows, read once
     for info in reversed(windows):  # back to front
         b = info["kCGWindowBounds"]
         if info.get("kCGWindowAlpha", 1) == 0 or b["Width"] < 4 or b["Height"] < 4:
@@ -79,8 +101,11 @@ def masked(shot: Image.Image, width: int, height: int,
         title = str(info.get("kCGWindowName") or "")
         panel = owner.startswith("Open and Save Panel") or \
             owner == "com.apple.appkit.xpc.openAndSavePanelService"
+        # The user's own Edge windows stay here; only the InPrivate one is shown. The window
+        # server's name for it has no "(InPrivate)" (a live session's hosted model saw a
+        # blank Edge and reloaded the page for 25 s): Accessibility's title says it.
         own_edge = share is not None and owner == "Microsoft Edge" and layer == 0 and \
-            not title.endswith("(InPrivate)")  # the user's own Edge windows stay here
+            b["Width"] > 300 and not _edge_private(info, edge_frames)
         if (may(owner, front) and not own_edge) or (panel and may(front, front)):
             region = shot.crop(box)
             if owner == "Finder" and layer == 0 and title and title not in keep_names:

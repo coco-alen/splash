@@ -531,7 +531,26 @@ def main(argv=None):
     p.add_argument("--tts-port", type=int, default=8179)
     p.add_argument("--task", action="append", default=[], metavar="TEXT",
                    help="run this task and quit (may be repeated): for scripts and tests")
+    p.add_argument("--test-key", action="store_true",
+                   help="show for 15 s whether the talk key is seen when you hold it, and quit")
     args = p.parse_args(argv)
+    if args.test_key:
+        import Quartz
+        code = TALK_KEYS[args.talk_key]
+        print(f"Hold and let go of the {args.talk_key} key a few times (15 s)...")
+        last, end = None, time.monotonic() + 15
+        while time.monotonic() < end:
+            hid = bool(Quartz.CGEventSourceKeyState(Quartz.kCGEventSourceStateHIDSystemState, code))
+            session = bool(Quartz.CGEventSourceKeyState(
+                Quartz.kCGEventSourceStateCombinedSessionState, code))
+            flags = Quartz.CGEventSourceFlagsState(Quartz.kCGEventSourceStateHIDSystemState)
+            now = (hid, session, hex(flags))
+            if now != last:
+                print(f"  key state: hardware {hid}, session {session}, flags {hex(flags)}",
+                      flush=True)
+                last = now
+            time.sleep(0.02)
+        return 0
 
     import ApplicationServices
     if not ApplicationServices.AXIsProcessTrusted():

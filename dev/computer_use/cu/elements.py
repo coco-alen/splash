@@ -149,6 +149,16 @@ class Table:
                                            in_menu))
             if role not in SKIP_CHILDREN:
                 queue.extend((c, in_menu) for c in _attr(element, "AXChildren") or [])
+        # The menu bar's own items ("File", "View"), last: a window's control of the same
+        # name comes first. Without them click "View" waited 1.2 s for the label and then
+        # asked the model for a point (2 s, cu harness).
+        for item in (_attr(menubar, "AXChildren") or []) if menubar is not None else []:
+            frame, label = _frame(item), _label(item, "AXMenuBarItem")
+            if frame and label and label != "Apple" and frame[2] > 2 and \
+                    not any(e.ref is item or (e.role == "AXMenuBarItem" and e.label == label)
+                            for e in out):
+                out.append(Element(len(out) + 1, item, "AXMenuBarItem", label, "", frame,
+                                   _attr(item, "AXEnabled") is not False, False, False))
         self.elements = out
         return out
 

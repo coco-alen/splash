@@ -246,6 +246,31 @@ microphone and a real hand on the key; a side remark that sounds like a request 
 the window") will still be taken as one. DeepSeek at times answers the arithmetic itself
 and leaves Calculator untouched.
 
+## The harness on its own (2026-12-18, night): `cu harness`
+
+`python -m cu harness` runs the agent's own task code against a scripted session that
+answers at once, so the time is all the harness's. 5 runs each of five scripts (Calculator,
+TextEdit, labelled buttons and a menu, app switching, scrolling a web page), 3 of web links:
+
+- A frame: grab 58 ms (worst 175), resize + JPEG 4 ms, mask for the hosted model 30 ms,
+  window list 25 ms; 50-140 KB at 907x589.
+- From a turn's last line to the next screenshot ready: median 330 ms, p90 550 ms, worst
+  580 ms (settling 180 ms, building the frame 120 ms).
+- A line: press by label 44 ms, key 215 ms, open 260 ms, scroll 330 ms, type 360 ms (each
+  includes waiting out the line before). Enter after a typed address waits 1.0 s.
+- 28 of 28 scripts ran clean, no refusals.
+
+Found and fixed by it and by the 20:28 session:
+- The hosted model saw Edge's InPrivate window blank: the window server's name for it has
+  no "(InPrivate)", so the mask took it for the user's own window. In that session DeepSeek
+  wrote no click at all and reloaded the page for 25 s. Now told by the Accessibility title.
+- click "View" (a closed menu-bar item) was not in the element table: 1.2 s of waiting,
+  then a point asked of the local model (2 s). Now 0.23 s.
+Still slow: a link on a web page by its label takes 0.8 s (the page's Accessibility tree is
+large), and 1 of 9 was not found and went to the local model for a point (2 s).
+Push-to-talk: the key is now read three ways, a voice with the key up prints a hint, and
+`cu live --test-key` shows what is seen; why the user's key was not seen is not known.
+
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 
 Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for
