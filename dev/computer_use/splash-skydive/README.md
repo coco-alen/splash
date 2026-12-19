@@ -84,6 +84,18 @@ Added after the user's own sessions of 2026-12-19:
 - Qwen3-ASR 1.7B (4-bit, port 8182) in place of the 0.6B; scroll direction through the app;
   "the browser" is the default browser; a failed command ends its turn's chain.
 
+Later the same day, through the app with spoken (synthesized) requests in Chinese: the seven
+requests all end right; an action starts 0.2-1.6 s after the voice stops; the reply comes at
+2.6-5 s for a request the system itself can confirm (an app or page opened, a search, a
+scroll, "close this tab": no verifier), about 5 s where Kimi checks one action, and 9-19 s
+for the two that need several steps in Finder. What got it there: `prime_frame` at the end
+of each task, `speculate` at the first pause, `type_in`, the click's landing in its result,
+the tab the user was on before named in the State line, cmd+w refused with several tabs
+open, and `open_url` reusing a blank tab.
+
+**Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
+(Right Option by default), and speak; nothing else the microphone picks up is heard.
+
 **Voice.** A sentence said on request (Settings > General > Whose voice > Calibrate) sets the
 user's level; an utterance under 30% of it is dropped before it is transcribed, and partial
 transcripts of such a voice start nothing. The microphone then runs without automatic gain,
