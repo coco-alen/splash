@@ -695,6 +695,17 @@ class SkyDiveRuntime:
         return bool(_re.search(pattern, goal, _re.IGNORECASE))
 
     @staticmethod
+    def _commands(goal: str) -> bool:
+        """Plain words of command to the assistant: a verb of its trade at the start."""
+        import re as _re
+        text = _re.sub(r"^[\s，,。呃嗯啊哦那好吧的OKok]+", "", goal.strip())
+        return bool(_re.search(
+            r"打开|关掉|关闭|切换|切回|回到|搜索|搜一下|滚动|往下滑|往上滑|往下滚|往上滚|新建|新开|最小化|最大化|退出|"
+            r"点击|点一下|我们去|"
+            r"\b(?:open|close|switch to|search|scroll|go to|quit|click|minimi[sz]e)\b",
+            text[:16], _re.IGNORECASE))
+
+    @staticmethod
     def _asks(goal: str) -> bool:
         """The request wants an answer, not only an action ("搜一下 X 多少钱", "what does it say")."""
         import re as _re
@@ -1350,6 +1361,7 @@ class SkyDiveRuntime:
         task_proof: list[str] = []  # what the system confirmed of the task's actions
         report_only = False  # verified complete: only the sentence for the user is still owed
         claim_retried = False  # a "done" with nothing done was sent back to the fast model once
+        noop_retried = False  # ... and so was a `noop` to words of plain command
         reply_owed = False  # one confirmed action was the whole request: the next turn is the sentence alone
         claim_unchecked = False  # the fast model said "done" having done nothing: to be checked
         last_shortcut = ""  # the command-key shortcut pressed last in this task
@@ -2077,6 +2089,20 @@ class SkyDiveRuntime:
                              and self._early_done[2].startswith("verified:"))
                     and not fast_escalated and step < self.cfg.agent.max_steps_per_task
                 )
+                noop_again = (
+                    source == "voice" and not proactive_watch and not early_partial and not noop_retried
+                    and bool(step_results) and all(r.command.verb == "noop" for r in step_results)
+                    and not task_gui_verbs and self._commands(goal)
+                    and step < self.cfg.agent.max_steps_per_task
+                )
+                if noop_again:
+                    # `noop` to plain words of command ("打开 Safari", with Safari already in
+                    # front, was met with silence in the user's session): asked once more, to
+                    # act or to say that it is already so.
+                    noop_retried = True
+                    fast_stopped = False
+                    claim_again = True  # (the same path: another fast turn with a note)
+                    step_results = [r for r in step_results if r.command.verb != "noop"]
                 if claim_again:
                     # "Done" with nothing done. Before the verifier is asked (three seconds),
                     # the fast model is told so and asked once more (one): it then acts, or
@@ -2092,7 +2118,12 @@ class SkyDiveRuntime:
                     summary = "; ".join(
                         f"{r.command.raw} -> {'OK' if r.ok else f'ERR({r.error})'}" + (f" [{r.note}]" if r.note else "") for r in step_results
                     )
-                    if claim_again:
+                    if noop_again:
+                        summary = (
+                            "your `noop` was NOT accepted: these words are a direct request to you. If what they ask "
+                            "is already so on the screen, say that: done \"…已经…了\" (in the user's language); if not, carry it out now"
+                        )
+                    elif claim_again:
                         summary = (
                             "your `done` was NOT accepted: no action has been taken for this request yet, so nothing "
                             "on the screen has changed. Look at the State line and the screenshot: if the request is "
