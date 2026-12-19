@@ -694,20 +694,42 @@ class SkyDiveRuntime:
             pattern += rf"|第\s*({cn})\s*个|\b{en}\b"
         return bool(_re.search(pattern, goal, _re.IGNORECASE))
 
+    def _room_file(self):
+        from pathlib import Path
+        return Path(str(getattr(self.cfg.context, "runs_dir", "") or ".")) / "room.json"
+
+    def _room_times(self) -> list[float]:
+        """When, by the clock, words were last heard that were not for the assistant. Kept on
+        disk: a restart in the middle of a conversation otherwise forgot there was one, and the
+        first remarks after it were answered."""
+        import json
+        if not hasattr(self, "_room_talk"):
+            try:
+                self._room_talk = [float(t) for t in json.loads(self._room_file().read_text())]
+            except Exception:
+                self._room_talk = []
+        now = time.time()
+        self._room_talk = [t for t in self._room_talk if now - t < 300.0]
+        return self._room_talk
+
     def note_room_talk(self) -> None:
         """Words just heard were not for the assistant."""
-        now = time.monotonic()
-        self._room_talk = [t for t in getattr(self, "_room_talk", []) if now - t < 300.0] + [now]
+        import json
+        times = self._room_times()
+        times.append(time.time())
+        del times[:-6]
+        try:
+            self._room_file().write_text(json.dumps(times))
+        except Exception:
+            pass
 
     def room_busy(self) -> bool:
         """People are talking to each other in the room: three or more remarks in the last
-        five minutes were not for the assistant (a conversation has its lulls: after a quiet
-        minute and a half, "小的这个。" was let through and answered with a question). In such a room only plain words of
-        command are taken up. ("放一个。猫猫会喜欢看的，猫和老鼠。", said in the middle of a
-        conversation about a cat, opened YouTube and clicked on a video; "你玩吗？" was
-        answered "我随时都在…".)"""
-        now = time.monotonic()
-        return sum(1 for t in getattr(self, "_room_talk", []) if now - t < 300.0) >= 3
+        five minutes were not for the assistant (a conversation has its lulls). In such a
+        room only plain words of command are taken up. ("放一个。猫猫会喜欢看的，猫和老鼠。",
+        said in the middle of a conversation about a cat, opened YouTube and clicked on a
+        video; "你玩吗？" was answered "我随时都在…".)"""
+        return len(self._room_times()) >= 3
 
     @staticmethod
     def _names(goal: str, verb: str, target: str) -> bool:
