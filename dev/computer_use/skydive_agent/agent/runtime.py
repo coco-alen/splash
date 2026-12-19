@@ -1252,6 +1252,7 @@ class SkyDiveRuntime:
         task_gui_verbs: list[str] = []
         task_proof: list[str] = []  # what the system confirmed of the task's actions
         report_only = False  # verified complete: only the sentence for the user is still owed
+        reply_owed = False  # one confirmed action was the whole request: the next turn is the sentence alone
         claim_unchecked = False  # the fast model said "done" having done nothing: to be checked
         last_shortcut = ""  # the command-key shortcut pressed last in this task
         last_proven = False  # the task's latest action was confirmed by the system
@@ -1376,6 +1377,20 @@ class SkyDiveRuntime:
                         initial_frame.seq if frame_seen and initial_frame is not None else None,
                         attach_frame,
                     )
+                elif not from_reflect and reply_owed:
+                    # The request was one thing, its one action is done and the system itself
+                    # confirmed it: only the sentence for the user is owed. Asked for in text
+                    # alone (no new screenshot to read: about a second less before the reply).
+                    reply_owed = False
+                    pending_fast_frame = None
+                    fast_user_text = (
+                        f"[MODE: FAST_ACTION]\n"
+                        f"Goal: {goal}\n"
+                        f"Previous action: {pending_fast_summary}\n"
+                        "The system itself confirmed that this action took effect, and it is all the request asked for. "
+                        "Write only: done \"one short sentence for the user, in the language of their request, saying what was done\""
+                    )
+                    pending_fast_summary = ""
                 elif not from_reflect:
                     # Fast closed-loop continuation: feed the freshly captured post-action screenshot
                     # AND any chronological motion frames + live audio updates that arrived AFTER it!
@@ -1876,6 +1891,12 @@ class SkyDiveRuntime:
                     if marker_pt is not None:
                         summary += f" (red crosshair marks exact landing point {marker_pt[0]}, {marker_pt[1]})"
                     pending_fast_summary = summary
+                    reply_owed = (
+                        self.cfg.agent.reflect_mode.lower() == "auto"
+                        and source in ("voice", "text", "ws_text") and not proactive_watch
+                        and self._one_thing(goal) and len(task_gui_verbs) == 1 and bool(task_proof)
+                        and all(r.ok for r in step_results) and not said_in_task
+                    )
                     from_reflect = False
                     all_steps.append({
                         "step": step,
