@@ -232,6 +232,7 @@ def type_target() -> str | None:
 
 
 _WEB_AX: set[int] = set()
+_TAB_TRAIL: dict[str, list[str]] = {}  # per app: the tabs that were current, in order
 
 
 def front_fields(limit_s: float = 0.12):
@@ -429,6 +430,18 @@ def state_line() -> str:
                               for i, t in enumerate(tabs, 1))
             listed = (f" Its front window has {len(tabs)} tabs, left to right: {shown}. "
                       "To switch to or close a tab: `select_tab N` / `close_tab N`.")
+            # Which tab the user was on before this one: "the previous tab" (上一个) was taken
+            # for the current one by both models, so it is worked out here and said.
+            current = next((t[1] for t in tabs if t[2]), "")
+            trail = _TAB_TRAIL.setdefault(name, [])
+            if current and (not trail or trail[-1] != current):
+                trail.append(current)
+                del trail[:-8]
+            titles = [t[1] for t in tabs]
+            before = next((t for t in reversed(trail[:-1]) if t != current and t in titles), None)
+            if before is not None:
+                listed += (f" Before the current tab the user was on tab {titles.index(before) + 1} "
+                           f"{before[:40]!r}: that is \"the previous tab/page\" (上一个).")
         fields = front_fields()
         typed = ""
         if fields:
