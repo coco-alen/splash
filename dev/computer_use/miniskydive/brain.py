@@ -269,7 +269,7 @@ def front_fields(limit_s: float = 0.12):
     return [f[:4] for f in found]
 
 
-def type_in(n: int, text: str) -> str | None:
+def type_in(n: int, text: str, enter: bool = False) -> str | None:
     """type_in N "text": click text field N of the State line, then type. The local model
     aims a click at a search box badly (Google's: it hit the logo, twice), and a missed
     click leaves the text nowhere; the field's own place is known exactly."""
@@ -282,6 +282,9 @@ def type_in(n: int, text: str) -> str | None:
     time.sleep(0.15)
     control.key("cmd+a", strict=False)  # what the field held is replaced
     control.type_text(text)
+    if enter:  # `type_in N "text" enter`: a search in one command
+        time.sleep(0.1)
+        control.key("enter", strict=False)
     return None
 
 
@@ -351,10 +354,12 @@ def with_state():
         if label:  # (`click "label"` with no coordinates is the same thing)
             return [ActionCommand(verb="click_text", args={"text": label.group(1)},
                                   raw=f'click_text "{label.group(1)}"')]
-        field = re.match(r"type_in\s+\"?(\d+)\"?\s+[\"“'](.*)[\"”']\s*$", line, re.S)
+        field = re.match(r"type_in\s+\"?(\d+)\"?\s+[\"“'](.*)[\"”']\s*(enter|return|submit)?\s*$",
+                         line, re.S | re.I)
         if field:
-            return [ActionCommand(verb="type_in", args={"n": int(field.group(1)),
-                                                        "text": field.group(2)}, raw=line)]
+            return [ActionCommand(verb="type_in", args={
+                "n": int(field.group(1)), "text": field.group(2),
+                "enter": bool(field.group(3))}, raw=line)]
         tab = re.match(r"(select_tab|close_tab)\s+\"?(\d+)\"?\s*\.?$", line)
         if tab:
             return [ActionCommand(verb=tab.group(1), args={"n": int(tab.group(2))},
@@ -384,7 +389,8 @@ def with_state():
                 if cmd.verb == "click_text":
                     error = click_text(str(cmd.args.get("text", "")))
                 elif cmd.verb == "type_in":
-                    error = type_in(int(cmd.args["n"]), str(cmd.args.get("text", "")))
+                    error = type_in(int(cmd.args["n"]), str(cmd.args.get("text", "")),
+                                    bool(cmd.args.get("enter")))
                 else:
                     error = tab_command(cmd.verb, int(cmd.args["n"]))
             except Exception as problem:

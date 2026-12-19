@@ -28,7 +28,7 @@ You operate in TWO strictly separated modes indicated by the final user message 
      click X Y [left|right|middle]   (for targets with no text: icons, images, empty areas)
      select_tab N
      close_tab N   (N = the tab's number in the State line)
-     type_in N "text"   (N = the text field's number in the State line: clicks that field, replaces what it holds with the text. PREFER it over `click` + `type` for any search box or form field; follow it with `press enter` to submit)
+     type_in N "text"   (N = the text field's number in the State line: clicks that field, replaces what it holds with the text. PREFER it over `click` + `type` for any search box or form field. To search or submit in the same command add the word enter after the text: `type_in 1 "cat litter" enter`)
      double_click X Y
      right_click X Y
      drag X1 Y1 X2 Y2

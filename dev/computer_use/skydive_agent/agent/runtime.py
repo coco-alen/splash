@@ -51,8 +51,8 @@ _FAST_OUTPUT = (
     "of screen overlay lines followed by done, or reply with `say \"...\"` + `done`. "
     "To click anything that shows text or has a name (a button, link, tab, sidebar or menu item, a field by its placeholder), "
     "use `click_text \"that text\"`: it lands exactly, where `click X Y` often misses; keep `click X Y` for bare icons and empty areas. "
-    "To write into a search box or a form field use `type_in N \"text\"` with the field's number from the State line (then `press enter`), not a click and `type`. "
-    "When this turn's action (or its chain, such as `type_in` then `press enter`) is all the request needs, end the same turn with "
+    "To write into a search box or a form field use `type_in N \"text\"` with the field's number from the State line, not a click and `type`; to search or submit at once write `type_in N \"text\" enter`. "
+    "When this turn's action is all the request needs, end the same turn with "
     "`done \"what was done, in one short sentence\"`: the result is checked before the user is told, so do not wait a turn to say it. "
     "No thinking or prose."
 )
