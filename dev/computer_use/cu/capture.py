@@ -43,6 +43,11 @@ def _to_pil(cgimage) -> Image.Image:
     return image.convert("RGB")
 
 
+# Bundle ids of apps whose windows are left out of every capture (the assistant's own bar and
+# captions, which are not part of what the user is working on).
+EXCLUDE: set[str] = set()
+
+
 class Screen:
     """The main display through ScreenCaptureKit, at its full backing resolution."""
 
@@ -70,8 +75,9 @@ class Screen:
                        None)
         if display is None:
             raise CaptureError("the main display is not shareable")
+        hidden = [a for a in content.applications() if str(a.bundleIdentifier()) in EXCLUDE]
         self._filter = SCK.SCContentFilter.alloc().initWithDisplay_excludingApplications_exceptingWindows_(
-            display, [], [])
+            display, hidden, [])
         self._filter_at = time.monotonic()
         return self._filter
 

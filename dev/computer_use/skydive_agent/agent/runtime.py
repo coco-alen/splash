@@ -51,6 +51,11 @@ _FAST_OUTPUT = (
 
 
 class SkyDiveRuntime:
+    # A screen capture this process can take by itself (seq -> ScreenFrame), set by the brain.
+    # With it the screenshot after an action is taken when the screen has stopped changing,
+    # not a fixed moment later: a page still loading made the model repeat its action.
+    direct_frame: Callable[[int], ScreenFrame] | None = None
+
     def __init__(
         self,
         cfg: AppConfig | None = None,
@@ -467,6 +472,41 @@ class SkyDiveRuntime:
         timestamp) prevents the model from verifying a toggle action against an old screenshot.
         Returns `(frame, is_fresh)` where `is_fresh=False` marks a timeout fallback.
         """
+        if SkyDiveRuntime.direct_frame is not None:
+            try:
+                grab = SkyDiveRuntime.direct_frame
+                deadline = time.monotonic() + 2.2
+                prev: ScreenFrame | None = None
+                still_since: float | None = None
+                while True:
+                    began = time.monotonic()
+                    cand = await asyncio.to_thread(grab, self._frame_seq + 1)
+                    now = time.monotonic()
+                    if now - began > 1.5:
+                        # Another capturer has the screen (two at once time out, 5 s each):
+                        # go back to the frames the app sends.
+                        SkyDiveRuntime.direct_frame = None
+                        print(f"[SCREEN] Direct capture took {now - began:.1f}s: using the app's frames", flush=True)
+                        prev = cand
+                        break
+                    if prev is not None:
+                        moved = await asyncio.to_thread(self._visual_diff_ratio, prev.jpeg_bytes, cand.jpeg_bytes)
+                        if moved < 0.003:
+                            still_since = still_since or now
+                            if now - still_since >= 0.2:
+                                prev = cand
+                                break
+                        else:
+                            still_since = None
+                    prev = cand
+                    if now >= deadline or self._cancel_event.is_set():
+                        break
+                    await asyncio.sleep(0.03)
+                if prev is not None:
+                    return self._store_captured_frame(prev, label), True
+            except Exception as exc:
+                print(f"[SCREEN] Settled capture failed ({label}): {exc}", flush=True)
+
         if self._fresh_frame_provider is not None:
             try:
                 cand = self._fresh_frame_provider(self._frame_seq + 1)
@@ -1472,13 +1512,10 @@ class SkyDiveRuntime:
                 empty_stop = not step_results
                 # Speech that asks for nothing (other people, thinking aloud) gets `noop`: no reply.
                 fast_gave_up_noop = (not has_real_action) and (not proactive_watch) and source != "voice"
-                # "auto": a task that only opened an app or a page, or only scrolled, is not
-                # sent to the verifier (2-5 s); everything else that touched the GUI is.
-                trivial = (
-                    self.cfg.agent.reflect_mode.lower() == "auto"
-                    and len(task_gui_verbs) <= 2
-                    and all(v in ("open_app", "open_url", "scroll", "move") for v in task_gui_verbs)
-                )
+                # "auto": whatever touched the GUI goes to the verifier; the reply is already out.
+                # (A task that only opened an app was once exempt: "open Finder and show my
+                # Documents" then ended at "opened Finder", unchecked. Now only replies are.)
+                trivial = False
                 needs_reflect = (
                     self.cfg.agent.reflect_mode.lower() == "always"
                     or (any_gui_executed_in_task and not trivial)
