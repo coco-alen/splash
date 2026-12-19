@@ -67,7 +67,7 @@ OPEN_MIC_NOTE = (
     "about something else, words in a language that ask for nothing here), reply with "
     f"exactly one line: done \"{NOT_FOR_ME}\". A request, a correction or a complaint about "
     "what you did is spoken to you.")
-EXECUTOR = "deepseek-v4.1-flash:fast"
+EXECUTOR = "kimi-k3.1-pro:fast"
 TALK_KEYS = {"right-option": 61, "right-command": 54, "right-shift": 60, "fn": 63,
              "f13": 105, "f18": 79, "f19": 80}
 # Backchannels are not requests (SGLive routes them to "ignore"): an utterance made only
@@ -160,6 +160,7 @@ class Live:
         self.piece = None  # (words, when they ended) of the last utterance, for stitching
         self.discard = False  # the running task began on half a sentence: drop it
         self.executor = None  # a hosted model's client: it carries out what is asked
+        self.did: list[str] = []  # per request: the words, the lines run, how it ended
         self.executor_extra: dict = {}
         self.open_mic = False  # other voices are heard too: the model may say "not for me"
 
@@ -321,6 +322,7 @@ class Live:
             self.log("  (not spoken to the computer; ignored)")
             return outcome
         self.notes.append(f'- "{text}": {status}' + (f" ({answer})" if answer else ""))
+        self.did = (self.did + [self._account(text, trace, status, answer)])[-6:]
         self.last = (text, status, answer)
         self.said = (self.said + [(text, {"success": "done", "stopped": "stopped by the user"}
                                    .get(status, status) + (f": {answer}" if answer else ""))]
@@ -382,6 +384,41 @@ class Live:
             return None  # the model reads the refusal as its own and finds another way
         return out
 
+    @staticmethod
+    def _account(text: str, trace: list, status: str, answer: str) -> str:
+        """One request as the next ones are told of it: the words, each line that was run
+        with what came of it, and how it ended. A hosted model keeps nothing between
+        requests, and without this it closed the wrong thing when asked to "close the
+        previous page": it did not know it had opened a second one."""
+        steps = []
+        for entry in trace:
+            action, result = entry.get("action") or {}, str(entry.get("result") or "")
+            kind = action.get("action")
+            if "line" in action:
+                line = str(action["line"])
+            elif entry.get("step") == "open":
+                line = action["lines"][0]
+            elif kind == "open_app":
+                line = f'open "{action.get("text", "")}"'
+            elif kind == "type":
+                line = f'type "{str(action.get("text", ""))[:60]}"'
+            elif kind in ("key", "press"):
+                line = f'{kind} {action.get("text") or action.get("target") or ""}'
+            elif kind in ("click", "double_click", "right_click"):
+                line = f'{kind.split("_")[0]} {action.get("target") or action.get("coordinate")}'
+            elif kind == "scroll":
+                line = f'scroll {"down" if action.get("amount", 0) < 0 else "up"}'
+            else:
+                continue  # waits, looks and the turns themselves
+            result = result.split(": key cmd+l")[0][:90]
+            steps.append(f"    {line} -> {result}")
+        if len(steps) > 14:
+            steps = steps[:4] + [f"    ... ({len(steps) - 12} more lines)"] + steps[-8:]
+        ended = {"success": "done", "stopped": "stopped by the user before it was finished"
+                 }.get(status, status) + (f": {answer}" if answer else "")
+        return f'- The user said: "{text}"\n' + "\n".join(steps) + \
+            ("\n" if steps else "") + f"    => {ended}"
+
     def _run(self, text: str, opening: str, instruction: str, record) -> dict:
         """The request to the model that carries it out: the hosted one when there is one
         and the app in front may be shown to it, else the local one."""
@@ -397,15 +434,28 @@ class Live:
                                    opening=local)
         began = time.monotonic()
         self.stream.pause()
+        if self.did:  # this model keeps nothing between requests: what it did, in full
+            local = [{"role": "user", "content":
+                      "This session so far, oldest first: what the user said, the lines you "
+                      "ran with their results, and how each request ended. The screen may "
+                      "have changed since; what the newest words refer to (\"the previous "
+                      "page\", \"that\", \"it\") is in here.\n" + "\n".join(self.did)
+                      + "\n\n" + opening}]
         session = remote.RemoteSession(self.executor, [
             {"role": "system", "content": system_prompt(self.anywhere, "", True, True)}],
             **self.executor_extra)
         self.stream.filter, self.agent.text_share = remote.view, remote.shown
         getattr(self.agent, "_describe_cache", {}).clear()
+        # The end check is the small local model looking at one screenshot, without the
+        # session's history: it called "close the previous page" unfinished, and the hosted
+        # model, told so, closed a second tab and then one in another app. The hosted
+        # model's own done stands.
+        checked, self.agent.verify_end = self.agent.verify_end, False
         try:
             outcome = self.agent.task(session, self.stream, instruction, record,
                                       opening=local)
         finally:
+            self.agent.verify_end = checked
             self.stream.filter = self.agent.text_share = None
             getattr(self.agent, "_describe_cache", {}).clear()
         outcome.setdefault("counts", {})["executor"] = self.executor.model
@@ -494,7 +544,7 @@ def main(argv=None):
                         "sends, pays, installs or signs in")
     p.add_argument("--executor", metavar="MODEL", default=EXECUTOR,
                    help="the hosted model on Inco that carries out the requests (default "
-                        "%(default)s; kimi-k3.1-pro:fast is the other). It is sent "
+                        "%(default)s; deepseek-v4.1-flash:fast is the other). It is sent "
                         "screenshots of the app in front, never of mail, messages, notes, "
                         "photos or password apps. Needs the Inco key")
     p.add_argument("--local", action="store_true",

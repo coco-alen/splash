@@ -231,6 +231,59 @@ def windows_text(guard: Guard, allowed_only: bool = False, share=None) -> str:
     return text
 
 
+def app_state(share=None) -> str:
+    """What a screenshot does not say about where things stand, for any app: the front
+    window's tabs (browsers, Finder, editors: anything with a tab bar), which one is
+    current, how many windows the app has, and the other apps that are open. `share`
+    as in `windows_text`: an app that may not be named gives nothing."""
+    import ApplicationServices as AX
+    from AppKit import NSWorkspace
+
+    from .axtree import _attr
+    name, pid = frontmost()
+    if share is not None and not share(name, name):
+        return ""
+    out = []
+    try:
+        app = AX.AXUIElementCreateApplication(pid)
+        windows = _attr(app, "AXWindows") or []
+        window = _attr(app, "AXFocusedWindow")
+        if share is not None and name == EDGE and window is not None and \
+                not str(_attr(window, "AXTitle") or "").endswith("(InPrivate)"):
+            return ""  # the user's own Edge window: its tabs are not named off this Mac
+        tabs, queue, seen, end = [], [(window, 0)] if window is not None else [], 0, \
+            time.monotonic() + 0.15
+        while queue and seen < 400 and time.monotonic() < end:
+            element, depth = queue.pop(0)
+            seen += 1
+            role = _attr(element, "AXRole")
+            if role == "AXRadioButton" and _attr(element, "AXSubrole") == "AXTabButton":
+                title = str(_attr(element, "AXTitle") or _attr(element, "AXDescription") or "")
+                title = re.sub(r" - Memory usage - .*$", "", title)  # Edge adds it
+                tabs.append((title[:60], bool(_attr(element, "AXValue"))))
+                continue
+            if role != "AXWebArea" and depth < 9:  # a page's own content is not searched
+                queue.extend((c, depth + 1) for c in _attr(element, "AXChildren") or [])
+        if len(tabs) > 1:
+            out.append(f"Tabs of the front {name} window, left to right: " + "; ".join(
+                f"{i} {title!r}" + (" (current)" if current else "")
+                for i, (title, current) in enumerate(tabs[:12], 1)))
+        elif tabs:
+            out.append(f"The front {name} window has one tab")
+        if len(windows) > 1:
+            out.append(f"{name} has {len(windows)} windows open")
+    except Exception:
+        pass
+    if share is None:  # the other apps' names stay on this Mac
+        others = sorted({str(a.localizedName()) for a in
+                         NSWorkspace.sharedWorkspace().runningApplications()
+                         if a.activationPolicy() == 0 and not a.isHidden()} - {name})
+        others = [a for a in others if a in APPS]
+        if others:
+            out.append("Other open apps: " + ", ".join(others[:12]))
+    return (". " + ". ".join(out)) if out else ""
+
+
 def mark(image: Image.Image, points, box=None) -> Image.Image:
     out = image.copy()
     draw = ImageDraw.Draw(out)
