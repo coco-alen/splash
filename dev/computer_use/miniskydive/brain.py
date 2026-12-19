@@ -257,9 +257,13 @@ def front_fields(limit_s: float = 0.12):
 
     from cu.axtree import _attr, _frame
     from cu.desktop import screen_points
-    _, pid = front_app()
+    from cu.desktop import browsers
+    name, pid = front_app()
     app = AX.AXUIElementCreateApplication(pid)
-    if pid not in _WEB_AX:  # browsers show a page's elements only once asked (Chromium, Electron)
+    if pid not in _WEB_AX and name in browsers():
+        # Browsers show a page's elements only once asked (Chromium). Only browsers are
+        # asked: in Finder the same switch emptied the tab list for a second or so, the
+        # first time after a start ("there is no tab 1: the front window has 0 tabs").
         _WEB_AX.add(pid)
         AX.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", True)
         AX.AXUIElementSetAttributeValue(app, "AXManualAccessibility", True)
