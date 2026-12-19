@@ -758,6 +758,22 @@ def with_state():
                 if done:
                     proof = await asyncio.to_thread(proven, cmd)
                     return ActionResult(command=cmd, ok=True, note=proof, elapsed_ms=0.0)
+            if cmd.verb == "scroll" and abs(int(cmd.args.get("dy", 0) or 0)) >= 1000:
+                # A scroll this large means "to the top" or "to the bottom": the key for it
+                # gets there whatever the page's length, and the screen confirms it. In a
+                # browser only (cmd+up in Finder is the enclosing folder).
+                from cu.desktop import browsers
+                if front_app()[0] in browsers():
+                    top = int(cmd.args["dy"]) < 0
+                    start = time.perf_counter()
+                    try:
+                        press_keys("cmd+up" if top else "cmd+down")
+                        note = await asyncio.to_thread(at_edge, top)
+                        if note:
+                            return ActionResult(command=cmd, ok=True, note=note,
+                                                elapsed_ms=(time.perf_counter() - start) * 1000.0)
+                    except Exception:
+                        pass  # the wheel, as written
             if cmd.verb in ("open_app", "open_url", "scroll"):
                 # These either happened or did not, and the system can say which: with that
                 # on the result ("verified: ..."), the task needs no second opinion.
