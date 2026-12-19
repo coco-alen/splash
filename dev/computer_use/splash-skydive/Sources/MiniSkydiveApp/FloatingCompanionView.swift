@@ -198,22 +198,18 @@ struct FloatingCompanionView: View {
     // MARK: - Main Slim 52pt Floating Bar
 
     private var mainFloatingBar: some View {
+        HStack(spacing: 7) {
+            GripDot()
+            barBody
+        }
+        .padding(.trailing, 19)  // the dot's own width and gap, so that the box stays centered
+    }
+
+    private var barBody: some View {
         let info = phaseDisplay
         let hasText = !vm.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         return HStack(spacing: 10) {
-            // A grip: drag the bar anywhere on the screen by it
-            DragHandle()
-                .frame(width: 16, height: 36)
-                .overlay(
-                    Image(systemName: "circle.grid.2x3.fill")
-                        .font(.system(size: 11, weight: .bold))
-                        .rotationEffect(.degrees(90))
-                        .foregroundStyle(MSDesign.ink2.opacity(0.9))
-                        .allowsHitTesting(false)
-                )
-                .help("Drag to move")
-
             // Left: the status box. With an open microphone it toggles listening; with
             // push-to-talk it is the tag to hold while speaking.
             if vm.pushToTalk {
@@ -315,8 +311,9 @@ struct FloatingCompanionView: View {
             .buttonStyle(.plain)
             .help(vm.barCollapsed ? "Show the text input and settings" : "Collapse to the status box")
         }
-        .padding(.horizontal, 9)
-        .frame(width: vm.barCollapsed ? nil : barWidth, height: 52)
+        .padding(.leading, 8)
+        .padding(.trailing, 9)
+        .frame(width: vm.barCollapsed ? nil : barWidth - 26, height: 52)
         .fixedSize(horizontal: vm.barCollapsed, vertical: false)
         .background(
             MSDesign.surface(
@@ -850,17 +847,54 @@ private struct BarWaveform: View {
 }
 
 
-/// A strip that moves the window it sits in when dragged (the bar's grip).
+/// The small gray dot left of the bar: it grows under the pointer, and dragging it moves the bar.
+struct GripDot: View {
+    @State private var hovering = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.gray.opacity(hovering ? 0.85 : 0.55))
+                .frame(width: hovering ? 13 : 7, height: hovering ? 13 : 7)
+                .shadow(color: .black.opacity(0.18), radius: 1.5, y: 0.5)
+            DragHandle(onHover: { hovering = $0 })  // transparent, on top: takes the drag
+        }
+        .frame(width: 14, height: 30)
+        .animation(.spring(response: 0.2, dampingFraction: 0.7), value: hovering)
+        .help("Drag to move")
+    }
+}
+
+/// A strip that moves the window it sits in when dragged, and says when the pointer is over
+/// it (tracked whether or not the app is active: the bar's panel never is).
 struct DragHandle: NSViewRepresentable {
+    var onHover: (Bool) -> Void = { _ in }
+
     final class Grip: NSView {
+        var onHover: (Bool) -> Void = { _ in }
+        private var tracking: NSTrackingArea?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let tracking { removeTrackingArea(tracking) }
+            let area = NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+            addTrackingArea(area)
+            tracking = area
+        }
+        override func mouseEntered(with event: NSEvent) { onHover(true); NSCursor.openHand.set() }
+        override func mouseExited(with event: NSEvent) { onHover(false); NSCursor.arrow.set() }
         override func mouseDown(with event: NSEvent) {
             window?.performDrag(with: event)
         }
-        override func resetCursorRects() {
-            addCursorRect(bounds, cursor: .openHand)
-        }
         override var mouseDownCanMoveWindow: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
-    func makeNSView(context: Context) -> NSView { Grip() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    func makeNSView(context: Context) -> NSView {
+        let grip = Grip()
+        grip.onHover = onHover
+        return grip
+    }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        (nsView as? Grip)?.onHover = onHover
+    }
 }
