@@ -374,7 +374,14 @@ def with_state():
     consume = LineActionParser._consume_line
 
     def consume_line(self, line):
-        line = re.sub(r"\s*</?(tool_call|tool_response|think)\b.*$", "", line)  # stray tags
+        # The local model now and then wraps its line as a tool call:
+        #   <tool_call> / <function=open_url "https://www.google.com"> / </function> / </tool_call>
+        # The command is inside the function tag; the other tags are dropped. ("Open Google"
+        # once took eleven seconds because that turn was read as empty.)
+        wrapped = re.match(r"\s*<function=(.+?)>?\s*$", line)
+        if wrapped:
+            line = wrapped.group(1)
+        line = re.sub(r"\s*</?(tool_call|tool_response|think|function|parameter)\b.*$", "", line)
         line = line.strip().strip("`").strip()  # the plan quotes commands in backticks
         label = re.match(r"(?:click_text|click)\s+[\"“'](.+?)[\"”']\s*$", line)
         if label:  # (`click "label"` with no coordinates is the same thing)

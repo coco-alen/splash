@@ -1689,7 +1689,12 @@ class SkyDiveRuntime:
                 # the 2.5-3 s of checking could even begin.
                 straight_to_verifier = (
                     self.cfg.agent.reflect_mode.lower() == "auto"
-                    and step == 1 and not fast_emitted_done and had_gui_action
+                    and not fast_emitted_done and had_gui_action
+                    # the task's first action, whichever step it came in
+                    and len(task_gui_verbs) == sum(
+                        1 for r in step_results
+                        if r.command.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS)
+                    )
                     and not proactive_watch and not early_partial
                     and all(r.ok for r in step_results)
                     and all(
