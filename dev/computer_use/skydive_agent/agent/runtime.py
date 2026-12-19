@@ -1484,6 +1484,25 @@ class SkyDiveRuntime:
                             )
                             step_results.append(res)
                             continue
+                        changed = any(
+                            r.ok and (
+                                r.command.verb in ("open_app", "open_url", "close_tab", "select_tab")
+                                or (r.command.verb == "type_in" and r.command.args.get("enter"))
+                                or (r.command.verb in ("press", "hotkey") and [str(k).lower() for k in r.command.args.get("keys") or []] in (["enter"], ["return"]))
+                            )
+                            for r in step_results
+                        )
+                        if changed and cmd.verb not in ("say", "done", "noop", "escalate", "wait"):
+                            # "After anything that changes what is on screen, stop and look":
+                            # what the model wrote after it in the same turn (a stray cmd+v, a
+                            # second close) was written blind, and is not run.
+                            res = ActionResult(
+                                command=cmd, ok=True, simulated=True,
+                                note="not run: the screen had just changed; look at the new screenshot first",
+                            )
+                            step_results.append(res)
+                            await self._emit("action.result", step=step, **res.to_dict())
+                            continue
                         shortcut = "+".join(str(k).lower() for k in cmd.args.get("keys") or []) if cmd.verb in ("press", "hotkey") else ""
                         if shortcut and "cmd" in shortcut and shortcut == last_shortcut:
                             # The same command-key shortcut twice running: the second undoes or
