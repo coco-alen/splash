@@ -2,16 +2,15 @@
 
 Its runtime is used as it is: one conversation that only grows, a fast mode (no thinking, one
 action per screenshot, pixel coordinates) and a slow mode (thinking, a JSON verdict and plan).
-What is changed here, from outside:
+By default nothing else is changed: its own screen capture, executor, prompt and shell tool
+(the user's decision of 2026-12-19: reach MiniSkydive's level first). Only the endpoints differ:
 
   models   fast and slow may be different endpoints: the local Qwen4 on this branch's Splash
            server (`local`) or an Inco model (`kimi-k3.1-pro:fast`, `deepseek-v4.1-flash:fast`)
-  speech   Splash Omni's Qwen3-ASR over HTTP, in place of its built-in SenseVoice
-  screen   `cu`'s capture; when a model is hosted only the front app's windows are shown
-           (`cu.remote.view`), and private apps never
-  actions  each one passes `cu.guard` first (no terminals, editors, password or system apps;
-           Edge only in its InPrivate window; nothing that deletes, sends or pays)
-  shell    its slow mode's `run_bash` is off
+  speech   Splash Omni's Qwen3-ASR over HTTP (--asr sensevoice for its built-in one)
+
+With --guarded, cu's protections are put around it: each action passes `cu.guard`, a hosted
+model sees only the front app's windows, and the slow mode's `run_bash` is off.
 
     .venv/bin/python -m miniskydive.brain serve [--fast MODEL] [--slow MODEL]
     .venv/bin/python -m miniskydive.brain say "Open Calculator" ...   (typed, one after another)
@@ -230,8 +229,10 @@ class Guarded:
         return await self.inner.execute(cmd, frame)
 
 
-def runtime(fast: str, slow: str | None, memory: str = "desktop",
-            asr_port: int = 8178) -> SkyDiveRuntime:
+def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool = False,
+            asr: str = "omni", asr_port: int = 8178) -> SkyDiveRuntime:
+    """MiniSkydive's runtime as it ships (its own capture, executor, prompt and shell tool),
+    with only the endpoints chosen here. `guarded` puts cu's guard and mask around it."""
     import copy
     cfg = AppConfig()
     endpoint(cfg.llm, fast)
@@ -239,17 +240,24 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop",
     if slow and slow != fast:
         slow_llm = UnifiedDualModeLLM(endpoint(copy.deepcopy(cfg.llm), slow))
     hosted = INCO in (cfg.llm.base_url, slow_llm.cfg.base_url if slow_llm else "")
-    cfg.asr.mode, cfg.asr.model = "http", "mlx-community/Qwen3-ASR-0.6B-4bit"
-    cfg.asr.endpoint = f"http://127.0.0.1:{asr_port}/v1/audio/transcriptions"
-    cfg.asr.api_key_cleared = True
+    if asr == "omni":  # else its built-in SenseVoice
+        cfg.asr.mode, cfg.asr.model = "http", "mlx-community/Qwen3-ASR-0.6B-4bit"
+        cfg.asr.endpoint = f"http://127.0.0.1:{asr_port}/v1/audio/transcriptions"
+        cfg.asr.api_key_cleared = True
     cfg.context.runs_dir = str(HERE.parent / "runs" / "miniskydive")
     cfg.context.prefill_on_rollover = not hosted
     cfg.context.desktop_memory_id = memory  # its history on disk, carried across runs
-    agent = cfg.agent  # as in MiniSkydive's config.toml, but no shell
-    agent.dry_run, agent.reflect_mode, agent.allow_slow_bash = False, "always", False
+    cfg.vad.speech_dbfs, cfg.vad.hangover_ms = -50.0, 300
+    agent = cfg.agent  # the values of MiniSkydive's config.toml
+    agent.dry_run, agent.reflect_mode, agent.auto_capture_screen = False, "always", True
     agent.post_action_settle_ms, agent.watch_max_edge, agent.jpeg_quality = 180, 1280, 60
+    agent.proactive_screen_watch, agent.think_frame_interval_ms = True, 220
+    llm = Llm(cfg.llm, slow_llm)
+    if not guarded:
+        return SkyDiveRuntime(cfg, llm=llm)
+    agent.allow_slow_bash = False
     guard.allow_all()
-    rt = SkyDiveRuntime(cfg, llm=Llm(cfg.llm, slow_llm), executor=Guarded(hosted),
+    rt = SkyDiveRuntime(cfg, llm=llm, executor=Guarded(hosted),
                         frame_provider=frames(hosted, agent.watch_max_edge, agent.jpeg_quality))
     rt.memory.system_prompt += NOTE + (MASKED if hosted else "")
     return rt
@@ -276,6 +284,10 @@ def main(argv=None) -> int:
     parser.add_argument("--fast", default="kimi-k3.1-pro:fast", help="local, or an Inco model")
     parser.add_argument("--slow", help="the verifier and planner's model (default: --fast's)")
     parser.add_argument("--port", type=int, default=8790)
+    parser.add_argument("--guarded", action="store_true", help="cu's guard in front of each "
+                        "action, masked screenshots for a hosted model, and no shell tool "
+                        "(default: MiniSkydive as it ships)")
+    parser.add_argument("--asr", choices=["omni", "sensevoice"], default="omni")
     parser.add_argument("--memory", default="desktop", help="the name of the history kept on "
                         "disk and restored at the start (a new name starts with none)")
     args = parser.parse_args(argv)
@@ -283,7 +295,7 @@ def main(argv=None) -> int:
     import ApplicationServices
     if not ApplicationServices.AXIsProcessTrusted():
         sys.exit("This needs Accessibility permission for the app running this terminal.")
-    rt = runtime(args.fast, args.slow, args.memory)
+    rt = runtime(args.fast, args.slow, args.memory, args.guarded, args.asr)
     rt.on_event(log(time.monotonic()))
     if args.mode == "serve":
         import uvicorn
