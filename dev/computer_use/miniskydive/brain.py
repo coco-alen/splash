@@ -735,7 +735,17 @@ def _state_line() -> str:
             typed = (" Text fields: " + "; ".join(
                 f"{i} {f[1]!r}" + (" (has the keyboard)" if f[2] else "")
                 for i, f in enumerate(fields, 1)) + ". To write into one: `type_in N \"text\"`.")
-        return f"State: {name} is in front.{listed}{typed}{rest.lstrip('.')}".rstrip() + \
+        menus = ""
+        from cu.desktop import browsers
+        if name not in browsers():
+            # A native app's menus, as it names them: the model now and then wrote them in the
+            # language of the request (`menu "前往" "下载"`, `click_text "后退"`), which cost a
+            # failed step and a second try.
+            names = menu_bar()
+            if names:
+                menus = (" Its menus (for `menu \"Menu\" \"Item\"`, names exactly as written): "
+                         + ", ".join(names[1:] or names) + ".")
+        return f"State: {name} is in front.{listed}{typed}{menus}{rest.lstrip('.')}".rstrip() + \
             ("" if rest.endswith(".") or not rest else ".")
     except Exception:
         return ""
