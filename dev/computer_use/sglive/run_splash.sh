@@ -15,7 +15,7 @@ export ASR_MODEL="${ASR_MODEL:-mlx-community/Qwen3-ASR-0.6B-4bit}"
 if [ "${INCO:-0}" = 1 ]; then
     [ -n "$INCO_API_KEY" ] || . "${INCO_ENV:-$HOME/.config/inco.env}"
     export VISION_BASE_URL="https://api.inco.ai/v1" VISION_API_KEY="$INCO_API_KEY"
-    export VISION_MODEL="${VISION_MODEL:-deepseek-v4.1-flash:xfast}"
+    export VISION_MODEL="${VISION_MODEL:-deepseek-v4.1-flash:fast}"
     export VISION_EXTRA_BODY='{"thinking": {"type": "disabled"}}'
 fi
 exec ../.venv/bin/python -m uvicorn gateway.server:app --host 127.0.0.1 --port "${PORT:-8900}"
