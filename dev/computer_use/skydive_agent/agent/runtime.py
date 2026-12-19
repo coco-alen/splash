@@ -1771,6 +1771,20 @@ class SkyDiveRuntime:
                             # A task that touched the screen says nothing until the verifier has
                             # looked: "searched for X" was once announced over an empty search box.
                             hold = (bool(task_gui_verbs) or step_has_gui) and not early_partial and not proactive_watch
+                            if cmd.verb == "noop" and source == "voice" and not proactive_watch:
+                                self._unaddressed_at = time.monotonic()  # talk that was not for the assistant
+                            if (
+                                cmd.verb == "say" and source == "voice" and not proactive_watch and not hold
+                                and time.monotonic() - getattr(self, "_unaddressed_at", 0.0) < 25.0
+                                and re.search(r"[?？]\s*$", str(cmd.args.get("text", "")).strip())
+                            ):
+                                # In the middle of talk that is not for the assistant (the words
+                                # just before were not), words it cannot place are more of the
+                                # same: it does not break in with a question. ("看一下我多肉",
+                                # said to a pet, was answered "我在屏幕上没看到多肉植物…你是想让我…吗？")
+                                self._unaddressed_at = time.monotonic()
+                                cmd_queue.put_nowait(ActionCommand(verb="noop", args={}, raw="noop"))
+                                return
                             if cmd.verb == "say":
                                 said_in_task = True
                                 if hold:
