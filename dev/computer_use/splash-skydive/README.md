@@ -30,3 +30,15 @@ signed ad hoc, so macOS asks again after each rebuild; a signing identity named
 
 Logs: `~/Library/Logs/Splash-Skydive/brain.log`. Settings and the key:
 `~/Library/Application Support/Splash-Skydive/`.
+
+## Baseline
+
+The version the user tested and accepted on 2026-12-19 is tagged `splash-skydive-baseline-1`
+(app, `miniskydive/brain.py` and `cu` together), with MiniSkydive's package at its commit
+`3c16619`. To go back to it:
+
+    git checkout splash-skydive-baseline-1 -- dev/computer_use/splash-skydive dev/computer_use/miniskydive dev/computer_use/cu
+    git -C ~/project/MiniSkydive checkout 3c16619
+    ./dev/computer_use/splash-skydive/scripts/bundle.sh
+
+A copy of the built app is kept at `~/project/splash-skydive-baseline-1/Splash Skydive.app`.
