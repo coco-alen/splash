@@ -205,6 +205,25 @@ def changed(before: tuple[int, str, int], what: str) -> str:
     return ""
 
 
+def effect(label: str, before: tuple[int, str, int]) -> str:
+    """What a menu command did, in one watch of the front app: its front window is now titled
+    with the item (a folder from the Go menu), or its windows, title or tabs changed (Back,
+    New Finder Window). One watch: waiting out the first before starting the second cost
+    most of a second on every command of the second kind."""
+    want = re.sub(r"\s+", " ", label).strip().lower()
+    seen_change = 0
+    for _ in range(12):
+        now = window_state()
+        if len(want) >= 2 and now[1].strip().lower() == want:
+            return f"verified: {front_app()[0]}'s front window now shows {label.strip()!r}"
+        if now != before:
+            seen_change += 1
+            if seen_change >= 2:  # (and it has held for a moment)
+                return changed(before, "the menu command")
+        time.sleep(0.08)
+    return ""
+
+
 AT_EDGE_DIFF = [0.0]
 
 
@@ -909,9 +928,7 @@ def with_state():
                             break
                         time.sleep(0.15)
                     if error is None:
-                        note = await asyncio.to_thread(shown, str(cmd.args["path"][-1]))
-                        if not note:  # (Back, New Finder Window...: the window, its title or tabs changed)
-                            note = await asyncio.to_thread(changed, state, "the menu command")
+                        note = await asyncio.to_thread(effect, str(cmd.args["path"][-1]), state)
                 elif cmd.verb == "click_text":
                     error = click_text(str(cmd.args.get("text", "")))
                     if error is None and LAST_CLICK[0] != "AXMenuBarItem":  # (a menu opening shows nothing yet)
