@@ -176,6 +176,19 @@ assistant; laughter and coughs never reach the model. A `noop` to plain words of
 ("打开 Safari" with Safari in front) is asked about once more. Still by eye, and wrong once:
 "the third icon in the sidebar".
 
+Whose words are taken up (the same evening, with a second person and a cat in the room: the
+assistant opened YouTube on "放一个…猫和老鼠", said in conversation, and answered a dozen
+remarks about moving house). Laughter, coughs and fillers never reach a model. Plain
+statements never do either: only words of command, with their verb at the start of a
+sentence ("打开…", "帮我…", "把…关掉", "我们去…"), and one short question on its own. Once
+three remarks in five minutes were not for the assistant, the room is in conversation
+(remembered across a restart, in `runs/miniskydive/room.json`): then only commands are taken
+up, no follow-ups, and the assistant does not break in with a question. Outside a conversation
+whatever follows a taken-up request within twenty seconds belongs to it (one follow-up).
+Push-to-talk always gets through. The cost: a wish stated as a statement ("我想看…") is not
+acted on. On the same live conversation afterwards: about 190 remarks in a row set aside,
+none put to a model.
+
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
 
