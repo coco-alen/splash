@@ -173,6 +173,38 @@ def menu_items(menu: str) -> list[str]:
     return []
 
 
+def window_state() -> tuple[int, str, int]:
+    """(the front app's windows on screen, its front window's title, that window's tabs):
+    what a menu command or a shortcut visibly changes."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr
+    pid = front_app()[1]
+    count = sum(1 for i in guard.onscreen_windows()
+                if int(i.get("kCGWindowOwnerPID", 0)) == pid and i.get("kCGWindowLayer", 0) == 0
+                and i["kCGWindowBounds"]["Width"] > 200 and i["kCGWindowBounds"]["Height"] > 150)
+    window = _attr(AX.AXUIElementCreateApplication(pid), "AXFocusedWindow")
+    title = str(_attr(window, "AXTitle") or "") if window is not None else ""
+    return count, title, len(front_tabs())
+
+
+def changed(before: tuple[int, str, int], what: str) -> str:
+    """The command took effect: the front app's windows, title or tabs are not as before."""
+    for _ in range(10):
+        now = window_state()
+        if now != before:
+            parts = []
+            if now[0] != before[0]:
+                parts.append(f"windows {before[0]} -> {now[0]}")
+            if now[1] != before[1]:
+                parts.append(f"front window {before[1][:30]!r} -> {now[1][:30]!r}")
+            if now[2] != before[2]:
+                parts.append(f"tabs {before[2]} -> {now[2]}")
+            return f"verified: {what} took effect (" + ", ".join(parts) + ")"
+        time.sleep(0.08)
+    return ""
+
+
 AT_EDGE_DIFF = [0.0]
 
 
@@ -792,6 +824,13 @@ def with_state():
                                 break
                         return ActionResult(command=cmd, ok=True, note=note,
                                             elapsed_ms=(time.perf_counter() - start) * 1000.0)
+                    if combo in ("cmd+w", "cmd+n", "cmd+[", "cmd+]"):
+                        state = window_state()
+                        start = time.perf_counter()
+                        press_keys(combo)
+                        note = await asyncio.to_thread(changed, state, combo)
+                        return ActionResult(command=cmd, ok=True, note=note,
+                                            elapsed_ms=30.0 + (time.perf_counter() - start) * 1000.0)
                     press_keys(combo)
                     if combo in ("cmd+up", "home", "cmd+down", "end"):
                         start = time.perf_counter()
@@ -849,6 +888,7 @@ def with_state():
                     # command (three model turns for it, one for each click and one to say so,
                     # were most of a Finder request's time)
                     error = None
+                    state = window_state()
                     for depth, label in enumerate(cmd.args.get("path") or []):
                         error = click_text(str(label))
                         if error:
@@ -870,6 +910,8 @@ def with_state():
                         time.sleep(0.15)
                     if error is None:
                         note = await asyncio.to_thread(shown, str(cmd.args["path"][-1]))
+                        if not note:  # (Back, New Finder Window...: the window, its title or tabs changed)
+                            note = await asyncio.to_thread(changed, state, "the menu command")
                 elif cmd.verb == "click_text":
                     error = click_text(str(cmd.args.get("text", "")))
                     if error is None and LAST_CLICK[0] != "AXMenuBarItem":  # (a menu opening shows nothing yet)

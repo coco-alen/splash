@@ -1946,6 +1946,9 @@ class SkyDiveRuntime:
 
                 claim_again = (
                     claim_unchecked and not task_gui_verbs and not claim_retried and pending_reply is not None
+                    # (not when the request's action was taken while it was spoken: that is no bare claim)
+                    and not (getattr(self, "_early_done", None) and time.monotonic() - self._early_done[0] < 12.0
+                             and self._early_done[2].startswith("verified:"))
                     and not fast_escalated and step < self.cfg.agent.max_steps_per_task
                 )
                 if claim_again:
