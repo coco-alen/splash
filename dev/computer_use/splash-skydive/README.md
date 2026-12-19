@@ -28,7 +28,8 @@ an Inco key for Kimi (`~/.config/inco.env`, `$INCO_API_KEY`, or the app's key dr
 On first launch macOS asks for Microphone, Accessibility and Screen Recording. The build is
 signed ad hoc, so **every rebuild is a new app to macOS**: the old switches in System
 Settings stay on but no longer apply. Remove the app from each list (the minus button) and
-let it ask again, or run `tccutil reset All ai.inco.splash-skydive` first. A signing identity
+let it ask again, or run `tccutil reset All ai.inco.splash-skydive` first. Keep only one
+copy of the app on the Mac: two with this name share one entry in those lists. A signing identity
 named "Splash Skydive Dev" in the keychain, if there is one, is used instead and keeps the
 grants across rebuilds.
 
@@ -89,4 +90,5 @@ The version the user tested and accepted on 2026-12-19 is tagged `splash-skydive
     git -C ~/project/MiniSkydive checkout 3c16619
     ./dev/computer_use/splash-skydive/scripts/bundle.sh
 
-A copy of the built app is kept at `~/project/splash-skydive-baseline-1/Splash Skydive.app`.
+No copy of the built app is kept: a second app with the same name and identifier made
+macOS attach the user's permission grants to the wrong one. Rebuild from the tag instead.
