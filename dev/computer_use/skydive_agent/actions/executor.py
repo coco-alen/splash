@@ -339,16 +339,16 @@ class MacOSExecutor:
         if opened_name is None:
             raise RuntimeError(f"Failed to open app {raw_name!r}: {last_err or 'not found'}")
 
-        # Best-effort bring app window to foreground without blocking the fast/early pipeline for 2s
+        # `open -a` has already brought the app forward. MiniSkydive also told it to activate by
+        # AppleScript, which makes macOS ask the user to let this app control that one: the
+        # prompt sat on the screen and took every key the engine then sent (Finder's cmd+t
+        # went nowhere). The app is activated through AppKit instead, which asks nothing.
         try:
-            escaped = opened_name.replace('"', '\\"')
-            await asyncio.create_subprocess_exec(
-                "osascript",
-                "-e",
-                f'tell application "{escaped}" to activate',
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
+            from AppKit import NSApplicationActivateIgnoringOtherApps, NSWorkspace
+            for running in NSWorkspace.sharedWorkspace().runningApplications():
+                if str(running.localizedName()) == opened_name:
+                    running.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+                    break
         except Exception:
             pass
 
