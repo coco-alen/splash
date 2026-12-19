@@ -47,25 +47,52 @@ def snapshot() -> dict:
     return {"windows": onscreen_windows(), "front": None}
 
 
+def _window_id(element) -> int | None:
+    """The window server's id of an Accessibility window (a private call; None without it)."""
+    import ctypes
+
+    import objc
+    try:
+        lib = ctypes.cdll.LoadLibrary(
+            "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices")
+        lib._AXUIElementGetWindow.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32)]
+        number = ctypes.c_uint32(0)
+        if lib._AXUIElementGetWindow(objc.pyobjc_id(element), ctypes.byref(number)) == 0:
+            return int(number.value) or None
+    except Exception:
+        pass
+    return None
+
+
 def _edge_private(info: dict, frames: dict) -> bool:
-    """Whether this Edge window (a window-server row) is an InPrivate one, by its frame
-    among the app's Accessibility windows titled "... (InPrivate)"."""
+    """Whether this Edge window (a window-server row) is an InPrivate one: by its window id
+    among the app's Accessibility windows titled "... (InPrivate)"; without ids, by its
+    frame, and then only if no other Edge window has the same frame (a new window opens the
+    size of the one in front: the user's bookmarks bar once went out that way)."""
     import ApplicationServices as AX
 
     from .axtree import _attr, _frame
     from .guard import inprivate
     pid = info.get("kCGWindowOwnerPID")
     if pid not in frames:
+        rows = []  # (private, window id, frame)
         try:
             app = AX.AXUIElementCreateApplication(pid)
-            frames[pid] = [_frame(w) for w in (_attr(app, "AXWindows") or [])
-                           if inprivate(str(_attr(w, "AXTitle") or ""))]
+            rows = [(inprivate(str(_attr(w, "AXTitle") or "")), _window_id(w), _frame(w))
+                    for w in (_attr(app, "AXWindows") or [])]
         except Exception:
-            frames[pid] = []
+            pass
+        frames[pid] = rows
+    rows, number = frames[pid], info.get("kCGWindowNumber")
+    if rows and all(r[1] for r in rows):
+        return any(r[0] and r[1] == number for r in rows)
     b = info["kCGWindowBounds"]
-    return any(f and abs(f[0] - b["X"]) < 3 and abs(f[1] - b["Y"]) < 3 and
-               abs(f[2] - b["Width"]) < 3 and abs(f[3] - b["Height"]) < 3
-               for f in frames[pid])
+
+    def same(f):
+        return bool(f) and abs(f[0] - b["X"]) < 3 and abs(f[1] - b["Y"]) < 3 and \
+            abs(f[2] - b["Width"]) < 3 and abs(f[3] - b["Height"]) < 3
+    here = [r for r in rows if same(r[2])]
+    return bool(here) and all(r[0] for r in here)
 
 
 def masked(shot: Image.Image, width: int, height: int,

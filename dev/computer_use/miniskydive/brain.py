@@ -1,0 +1,314 @@
+"""MiniSkydive's brain (github.com/MiG-NJU/MiniSkydive, Apache-2.0) on this branch's models.
+
+Its runtime is used as it is: one conversation that only grows, a fast mode (no thinking, one
+action per screenshot, pixel coordinates) and a slow mode (thinking, a JSON verdict and plan).
+What is changed here, from outside:
+
+  models   fast and slow may be different endpoints: the local Qwen4 on this branch's Splash
+           server (`local`) or an Inco model (`kimi-k3.1-pro:fast`, `deepseek-v4.1-flash:fast`)
+  speech   Splash Omni's Qwen3-ASR over HTTP, in place of its built-in SenseVoice
+  screen   `cu`'s capture; when a model is hosted only the front app's windows are shown
+           (`cu.remote.view`), and private apps never
+  actions  each one passes `cu.guard` first (no terminals, editors, password or system apps;
+           Edge only in its InPrivate window; nothing that deletes, sends or pays)
+  shell    its slow mode's `run_bash` is off
+
+    .venv/bin/python -m miniskydive.brain serve [--fast MODEL] [--slow MODEL]
+    .venv/bin/python -m miniskydive.brain say "Open Calculator" ...   (typed, one after another)
+
+`serve` listens on 8790 as MiniSkydive does: POST /v1/input/text {"text": ...}, and the
+microphone through its own client, `skydive-agent mic --url ws://127.0.0.1:8790/v1/stream`.
+"""
+
+import argparse
+import asyncio
+import concurrent.futures
+import io
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+from skydive_agent.actions.executor import MacOSExecutor, coords_to_logical
+from skydive_agent.agent.runtime import SkyDiveRuntime
+from skydive_agent.config import AppConfig
+from skydive_agent.llm.client import UnifiedDualModeLLM
+from skydive_agent.types import ActionResult, ScreenFrame
+
+from cu import guard, remote
+from cu.control import Refused
+
+HERE = Path(__file__).resolve().parent
+SPLASH, INCO = "http://127.0.0.1:8101/v1", "https://api.inco.ai/v1"
+HOSTED = ("kimi-k3.1-pro:fast", "deepseek-v4.1-flash:fast")
+POINTER = {"click", "double_click", "right_click", "drag", "mouse_down", "mouse_up", "scroll",
+           "stroke", "circle", "ellipse"}  # (circle and ellipse with color= are overlay ink)
+
+
+# Added to MiniSkydive's system prompt (which is otherwise its own, unchanged).
+NOTE = """
+On this Mac:
+- `run_bash` is NOT available in either mode: never put it in next_action_plan and never escalate for it. Do the task through the GUI commands; `recall_history` still works.
+- An action may come back as `not allowed: ...`: that app, window or control is off limits here. Do not retry it; take another route or tell the user with `say`.
+- In Microsoft Edge only the InPrivate window is used (`open_app "Microsoft Edge"` brings it up, `open_url` opens there). Use cmd+t for a new tab; never cmd+n, which opens a window that is off limits.
+"""
+MASKED = ("- Screenshots show only the windows of the app in front; everything else is flat "
+          "gray. A gray screen means the app in front is private or has no window: use "
+          "`open_app` rather than clicking on gray.\n")
+
+
+def inco_key() -> str:
+    key = os.environ.get("INCO_API_KEY", "")
+    path = Path(os.environ.get("INCO_ENV", Path.home() / ".config/inco.env"))
+    if not key and path.exists():
+        for line in path.read_text().splitlines():
+            if line.strip().startswith(("INCO_API_KEY=", "export INCO_API_KEY=")):
+                key = line.split("=", 1)[1].strip().strip("\"'")
+    if not key:
+        sys.exit("An Inco model needs INCO_API_KEY (in the environment or ~/.config/inco.env).")
+    return key
+
+
+def endpoint(cfg, name: str):
+    """`cfg` (an LLMConfig) pointed at `name`: `local`, or an Inco model."""
+    cfg.dialect = "qwen4"  # enable_thinking in chat_template_kwargs, reasoning_effort for slow
+    if name == "local":
+        with urllib.request.urlopen(SPLASH + "/models", timeout=10) as r:
+            cfg.base_url, cfg.model = SPLASH, json.load(r)["data"][0]["id"]
+        cfg.api_key_cleared = True
+    elif name in HOSTED:
+        cfg.base_url, cfg.model, cfg.api_key_value = INCO, name, inco_key()
+    else:
+        sys.exit(f"model must be local or one of {', '.join(HOSTED)}")
+    return cfg
+
+
+class Llm(UnifiedDualModeLLM):
+    """MiniSkydive's client, with the slow mode on another endpoint if `slow` is given."""
+
+    def __init__(self, cfg, slow=None, **kwargs):
+        super().__init__(cfg, **kwargs)
+        self.slow = slow
+
+    def for_session(self, session_id):
+        return Llm(self.cfg, self.slow, http_client=self._client, session_id=session_id)
+
+    def build_fast_action_payload(self, messages):
+        payload = super().build_fast_action_payload(messages)
+        if self.cfg.base_url == INCO:
+            payload["thinking"] = {"type": "disabled"}
+        return payload
+
+    async def reflect_low_thinking(self, messages):
+        if self.slow is None:
+            return await super().reflect_low_thinking(messages)
+        result = await self.slow.reflect_low_thinking(messages)
+        self.last_usage = self.slow.last_usage
+        return result
+
+
+def on_main(function):
+    """`function` run on the main thread, where the asyncio loop is: which app is in front
+    (the guard and the mask both ask) is only kept current there. MiniSkydive calls its
+    frame provider from worker threads; one such frame showed the app that had been in
+    front."""
+    def call(*args):
+        if threading.current_thread() is threading.main_thread():
+            return function(*args)
+        done = concurrent.futures.Future()
+
+        def run():
+            try:
+                done.set_result(function(*args))
+            except BaseException as error:
+                done.set_exception(error)
+        LOOP[0].call_soon_threadsafe(run)
+        return done.result(timeout=20)
+    return call
+
+
+LOOP = [None]  # the running loop, set when the runtime starts
+
+
+def frames(hosted: bool, max_edge: int, quality: int):
+    """The screen for the model: `cu`'s capture, masked if it leaves this Mac."""
+    from cu.desktop import capture_screen
+
+    @on_main
+    def provide(seq: int) -> ScreenFrame:
+        shot = capture_screen(points=True)
+        if hosted:
+            shot = remote.view(shot)
+        if max(shot.size) > max_edge:
+            scale = max_edge / max(shot.size)
+            shot = shot.resize((round(shot.width * scale), round(shot.height * scale)))
+        data = io.BytesIO()
+        shot.convert("RGB").save(data, "JPEG", quality=quality)
+        return ScreenFrame(jpeg_bytes=data.getvalue(), width=shot.width, height=shot.height,
+                           seq=seq)
+    return provide
+
+
+class Guarded:
+    """MiniSkydive's macOS executor behind `cu.guard`: a refused action is an error result,
+    which the model reads as it reads any failed action."""
+
+    def __init__(self, hosted: bool):
+        self.guard, self.hosted = guard.Guard(), hosted
+        self.guard.anywhere = True
+        self.inner = MacOSExecutor(coord_space="pixel")
+
+    def _points(self, args: dict, frame):
+        pairs = [(args[a], args[b]) for a, b in (("x", "y"), ("x1", "y1"), ("x2", "y2"),
+                                                  ("cx", "cy")) if a in args and b in args]
+        pairs += [tuple(p[:2]) for p in args.get("points") or []]
+        return [coords_to_logical(x, y, frame=frame, coord_space="pixel") for x, y in pairs]
+
+    def _check(self, cmd, frame) -> str | None:
+        """Raises Refused; returns a result's text if the action was done here."""
+        verb, args = cmd.verb.lower(), cmd.args
+        if verb == "open_app":
+            from cu.desktop import DesktopAgent
+            return DesktopAgent._open(self, str(args.get("text", "")))
+        if verb == "open_url":
+            return self._open_url(str(args.get("text", "")))
+        if verb not in POINTER | {"type", "press", "hotkey"} or "color" in args:
+            return None
+        if self.hosted and remote.private_front():
+            raise Refused(f"{guard.frontmost()[0]} is private: its window is not shown to "
+                          "this model and it is not operated; open another app")
+        if verb in POINTER:
+            for x, y in self._points(args, frame):
+                self.guard.point(x, y, drag=verb in ("drag", "stroke", "circle", "ellipse"))
+        elif verb == "type":
+            self.guard.keyboard(text=str(args.get("text", "")))
+        else:
+            self.guard.keyboard(combo="+".join(args.get("keys") or []))
+        return None
+
+    def _open_url(self, url: str) -> str:
+        """A page in the browser the agent may use: Edge's InPrivate window when Edge is the
+        browser (never the user's own Edge windows), else the browser in use."""
+        from cu.desktop import _edge_inprivate, _until_front, the_browser
+        from cu.do import EDGE_BINARY
+        url = url.strip().strip("\"'")
+        if "://" not in url:
+            url = "https://" + url
+        if not url.startswith(("http://", "https://")):
+            raise Refused("open_url opens web pages only")
+        browser = the_browser()
+        if browser == guard.EDGE:
+            self.guard.edge = True
+            _edge_inprivate()
+            subprocess.Popen([EDGE_BINARY, "--inprivate", url], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        elif browser:
+            subprocess.run(["open", "-a", browser, url], capture_output=True)
+            _until_front(browser, min_seconds=0.3)
+        else:
+            raise Refused("no browser is installed")
+        return f"opened {url} in {browser}"
+
+    async def execute(self, cmd, frame):
+        start = time.perf_counter()
+        try:
+            done = self._check(cmd, frame)  # on the main thread: see on_main
+        except Refused as refusal:
+            return ActionResult(command=cmd, ok=False, error=f"not allowed: {refusal}",
+                                elapsed_ms=(time.perf_counter() - start) * 1000)
+        except Exception as error:  # the guard could not look (Accessibility): do not act
+            return ActionResult(command=cmd, ok=False, error=f"not done: {error}",
+                                elapsed_ms=(time.perf_counter() - start) * 1000)
+        if done is not None:
+            return ActionResult(command=cmd, ok=True,
+                                elapsed_ms=(time.perf_counter() - start) * 1000)
+        return await self.inner.execute(cmd, frame)
+
+
+def runtime(fast: str, slow: str | None, memory: str = "desktop",
+            asr_port: int = 8178) -> SkyDiveRuntime:
+    import copy
+    cfg = AppConfig()
+    endpoint(cfg.llm, fast)
+    slow_llm = None
+    if slow and slow != fast:
+        slow_llm = UnifiedDualModeLLM(endpoint(copy.deepcopy(cfg.llm), slow))
+    hosted = INCO in (cfg.llm.base_url, slow_llm.cfg.base_url if slow_llm else "")
+    cfg.asr.mode, cfg.asr.model = "http", "mlx-community/Qwen3-ASR-0.6B-4bit"
+    cfg.asr.endpoint = f"http://127.0.0.1:{asr_port}/v1/audio/transcriptions"
+    cfg.asr.api_key_cleared = True
+    cfg.context.runs_dir = str(HERE.parent / "runs" / "miniskydive")
+    cfg.context.prefill_on_rollover = not hosted
+    cfg.context.desktop_memory_id = memory  # its history on disk, carried across runs
+    agent = cfg.agent  # as in MiniSkydive's config.toml, but no shell
+    agent.dry_run, agent.reflect_mode, agent.allow_slow_bash = False, "always", False
+    agent.post_action_settle_ms, agent.watch_max_edge, agent.jpeg_quality = 180, 1280, 60
+    guard.allow_all()
+    rt = SkyDiveRuntime(cfg, llm=Llm(cfg.llm, slow_llm), executor=Guarded(hosted),
+                        frame_provider=frames(hosted, agent.watch_max_edge, agent.jpeg_quality))
+    rt.memory.system_prompt += NOTE + (MASKED if hosted else "")
+    return rt
+
+
+def log(start: float):
+    def show(event):
+        d, kind = event.data, event.type
+        if kind in ("frame.captured", "context.stats", "input.accepted", "action.emit"):
+            return
+        text = {"action.result": lambda: f"{d.get('raw')}  -> "
+                + ("ok" if d.get("ok") else str(d.get("error"))) + f"  ({d.get('elapsed_ms')} ms)",
+                "reflection.json": lambda: f"{json.dumps(d.get('decision'), ensure_ascii=False)}"
+                f"  ({d.get('elapsed_ms')} ms)"}.get(kind, lambda: json.dumps(
+                    d, ensure_ascii=False)[:300])()
+        print(f"[{time.monotonic() - start:7.2f}] {kind}: {text}", flush=True)
+    return show
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(prog="miniskydive.brain", description=__doc__.split("\n")[0])
+    parser.add_argument("mode", choices=["serve", "say"])
+    parser.add_argument("text", nargs="*", help="say: the requests, in order")
+    parser.add_argument("--fast", default="kimi-k3.1-pro:fast", help="local, or an Inco model")
+    parser.add_argument("--slow", help="the verifier and planner's model (default: --fast's)")
+    parser.add_argument("--port", type=int, default=8790)
+    parser.add_argument("--memory", default="desktop", help="the name of the history kept on "
+                        "disk and restored at the start (a new name starts with none)")
+    args = parser.parse_args(argv)
+
+    import ApplicationServices
+    if not ApplicationServices.AXIsProcessTrusted():
+        sys.exit("This needs Accessibility permission for the app running this terminal.")
+    rt = runtime(args.fast, args.slow, args.memory)
+    rt.on_event(log(time.monotonic()))
+    if args.mode == "serve":
+        import uvicorn
+        from skydive_agent.api.server import create_app
+        server = uvicorn.Server(uvicorn.Config(create_app(rt.cfg, runtime=rt),
+                                               host="127.0.0.1", port=args.port))
+
+        async def serve():
+            LOOP[0] = asyncio.get_running_loop()
+            await server.serve()
+        asyncio.run(serve())
+        return 0
+
+    async def typed():
+        LOOP[0] = asyncio.get_running_loop()
+        for text in args.text:
+            began = time.monotonic()
+            print(f"\n=== {text}", flush=True)
+            result = await rt.submit_text(text, wait=True)
+            steps = result.get("steps") or []
+            print(f"=== {result.get('status')}: {len(steps)} steps, "
+                  f"{time.monotonic() - began:.1f} s", flush=True)
+        await rt.aclose()
+    asyncio.run(typed())
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
