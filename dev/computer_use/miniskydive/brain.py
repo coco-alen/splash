@@ -148,6 +148,37 @@ def type_keys(text: str) -> None:
         time.sleep(0.008)
 
 
+def at_edge(top: bool) -> str:
+    """After a key for a page's top or bottom: is it there? Asked of the screen itself: one
+    more nudge of the wheel that way changes nothing. (The verifier, shown a short page
+    that looked the same, once sent the request round again: 11 s.)"""
+    import numpy as np
+    import Quartz
+
+    from cu import control
+    win = next((i["kCGWindowBounds"] for i in guard.onscreen_windows()
+                if i.get("kCGWindowLayer", 0) == 0 and i["kCGWindowBounds"]["Width"] > 200
+                and i["kCGWindowBounds"]["Height"] > 150
+                and str(i.get("kCGWindowOwnerName", "")) != OWN), None)
+    if win is None:
+        return ""
+    rect = Quartz.CGRectMake(win["X"] + win["Width"] * 0.2, win["Y"] + win["Height"] * 0.3,
+                             win["Width"] * 0.6, win["Height"] * 0.5)
+
+    def shot():
+        image = Quartz.CGWindowListCreateImage(rect, Quartz.kCGWindowListOptionOnScreenOnly, 0, 0)
+        data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image))
+        return np.frombuffer(bytes(data), dtype=np.uint8).astype(np.int16)
+    time.sleep(0.45)  # (the jump is animated)
+    before = shot()
+    control.scroll(win["X"] + win["Width"] / 2, win["Y"] + win["Height"] / 2, 1 if top else -1)
+    time.sleep(0.3)
+    after = shot()
+    if before.shape == after.shape and float(np.abs(after - before).mean()) < 0.4:
+        return f"verified: the page is at its {'top' if top else 'bottom'}"
+    return ""
+
+
 def front_tabs():
     """The tab buttons of the front window, left to right: [(element, title, current)]."""
     import ApplicationServices as AX
@@ -709,6 +740,11 @@ def with_state():
                         return ActionResult(command=cmd, ok=True, note=note,
                                             elapsed_ms=(time.perf_counter() - start) * 1000.0)
                     press_keys(combo)
+                    if combo in ("cmd+up", "home", "cmd+down", "end"):
+                        start = time.perf_counter()
+                        note = await asyncio.to_thread(at_edge, combo in ("cmd+up", "home"))
+                        return ActionResult(command=cmd, ok=True, note=note,
+                                            elapsed_ms=30.0 + (time.perf_counter() - start) * 1000.0)
                     return ActionResult(command=cmd, ok=True, elapsed_ms=30.0)
                 except Exception:
                     pass  # a key name cu does not know: the app's own way
