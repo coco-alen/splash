@@ -1943,6 +1943,15 @@ class SkyDiveRuntime:
                             recent_signatures = recent_signatures[-8:]
                     cycle_len = _detect_cycle(recent_signatures) if had_gui_action else 0
                     repeated_same_action = cycle_len > 0
+                    if (
+                        repeated_same_action and cycle_len == 1 and len(recent_signatures) >= 2
+                        and recent_signatures[-1].startswith("scroll ")
+                        and (len(recent_signatures) < 3 or recent_signatures[-3] != recent_signatures[-1])
+                    ):
+                        # The same scroll twice running is how "scroll down twice" (or "a bit
+                        # more") is done, not a loop: three in a row is.
+                        repeated_same_action = False
+                        cycle_len = 0
 
                 fast_emitted_done = any(r.command.verb == "done" for r in step_results)
                 # A first step that is whole in itself (opened something, closed or chose a tab,
@@ -2082,6 +2091,15 @@ class SkyDiveRuntime:
                     and source in ("voice", "text", "ws_text")
                     and self._parts(goal) <= 2
                     and failed_harmlessly
+                ) or (
+                    # three parts, and at least as many actions as parts, every one of them
+                    # confirmed by the system ("open Wikipedia, search for X, then scroll down
+                    # twice": the site opened, the search shown, the page scrolled)
+                    self.cfg.agent.reflect_mode.lower() == "auto"
+                    and self._parts(goal) == 3 and 3 <= len(task_gui_verbs) <= 5
+                    and last_proven and all_proven
+                    and source in ("voice", "text", "ws_text")
+                    and all(r.ok for r in burst_action_results)
                 )
                 needs_reflect = (
                     self.cfg.agent.reflect_mode.lower() == "always"
