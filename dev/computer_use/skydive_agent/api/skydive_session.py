@@ -1013,10 +1013,16 @@ class SkydiveAppSession:
                     asks = self.runtime._question_to_me(transcript)
                     # (what follows within twenty seconds of a request that was taken up is part of
                     # the same exchange: "不对，你点的是第四个", "没有，你没有动")
-                    engaged = time.monotonic() < getattr(self, "_engaged_until", 0.0)
+                    # (Not while people are talking to each other, and a follow-up does not open
+                    # the door for the next: "能不能训练他？" was taken for a request, and the five
+                    # remarks after it were then each answered as its follow-up.)
+                    busy = self.runtime.room_busy()
+                    engaged = (not busy) and time.monotonic() < getattr(self, "_engaged_until", 0.0)
                     self.runtime._taken_up = held or commands or engaged
-                    if held or commands or engaged or (asks and not self.runtime.room_busy()):
+                    if held or commands or (asks and not busy):
                         self._engaged_until = time.monotonic() + 45.0  # (the task's own time, then twenty seconds)
+                    elif engaged:
+                        self._engaged_until = 0.0  # (one follow-up, not a conversation)
                     if not held and not commands and not engaged and (self.runtime.room_busy() or not asks):
                         # Taken up: words of command, and questions while no conversation is going
                         # on in the room. Not taken up: plain statements (the assistant does not
