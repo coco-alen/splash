@@ -41,8 +41,10 @@ from .reflector import PostActionReflector
 
 EventCallback = Callable[[EngineEvent], Awaitable[None] | None]
 _OVERLAY_VERBS = frozenset({"pen", "marker", "label", "caption", "clear"})
+# (No `say` while the user is still speaking: the answer then came twice, once on half the
+# question and again on all of it.)
 _EARLY_PARTIAL_SAFE_VERBS = _OVERLAY_VERBS | frozenset({
-    "say", "open_app", "open_url", "move", "click", "double_click", "scroll", "wait", "noop",
+    "open_app", "open_url", "move", "click", "double_click", "scroll", "wait", "noop",
 })
 _FAST_OUTPUT = (
     "Emit the next GUI command (never one you already emitted without seeing its result), or stream the full sequence "

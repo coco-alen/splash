@@ -546,7 +546,16 @@ def main(argv=None) -> int:
         args.slow = HOSTED[0] if inco_key() else None
     print(f"models: fast {args.fast}, slow {args.slow or args.fast}", flush=True)
     rt = runtime(args.fast, args.slow, args.memory, args.guarded, args.asr, stock=args.stock)
-    rt.event_log = log(time.monotonic())
+    began = time.monotonic()
+    if args.mode == "serve":  # the engine's own lines ([VAD], [ASR], [FAST] ...) with the time
+        import builtins
+        from skydive_agent.agent import runtime as _runtime
+        from skydive_agent.api import skydive_session as _session
+
+        def stamped(*parts, **kwargs):
+            builtins.print(f"[{time.monotonic() - began:7.2f}]", *parts, **kwargs)
+        _runtime.print = _session.print = stamped
+    rt.event_log = log(began)
     rt.on_event(rt.event_log)
     if args.mode == "serve":
         import uvicorn

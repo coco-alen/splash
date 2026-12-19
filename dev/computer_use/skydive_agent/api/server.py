@@ -14,6 +14,7 @@ import asyncio
 import base64
 import copy
 import json
+import time
 import re
 from contextlib import asynccontextmanager
 from typing import Any
@@ -530,6 +531,34 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             return JSONResponse({"status": result.get("status"), "steps": len(result.get("steps") or [])})
         return JSONResponse({"status": "started"})
 
+    async def app_audio(req: Request) -> JSONResponse:
+        """Speech played into the connected app's session as if from its microphone, in real
+        time (for tests): the body is 16-bit mono PCM at 24 kHz; ?gain=0.2 makes it a far voice."""
+        import numpy as np
+        from .skydive_session import MEDIA_HEADER
+        live = list(sessions._app_sessions.values())
+        if not live:
+            return JSONResponse({"error": "no app is connected"}, status_code=400)
+        session = live[-1]
+        pcm = np.frombuffer(await req.body(), dtype=np.int16).astype(np.float32)
+        pcm = (pcm * float(req.query_params.get("gain", 1.0))).clip(-32768, 32767).astype(np.int16)
+        pcm = np.concatenate([pcm, np.zeros(int(24000 * 1.0), dtype=np.int16)])  # the silence after
+
+        async def play() -> None:
+            step, start = 480, time.monotonic()  # 20 ms
+            session._injecting = True
+            try:
+                for i in range(0, len(pcm), step):
+                    await session.handle_binary(
+                        MEDIA_HEADER.pack(2, time.time(), i // step) + pcm[i:i + step].tobytes(), injected=True)
+                    ahead = start + (i + step) / 24000 - time.monotonic()
+                    if ahead > 0:
+                        await asyncio.sleep(ahead)
+            finally:
+                session._injecting = False
+        asyncio.create_task(play())
+        return JSONResponse({"seconds": round(len(pcm) / 24000, 2)})
+
     async def voice_status(_req: Request) -> JSONResponse:
         return JSONResponse(rt.voice.status())
 
@@ -565,6 +594,7 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             Route("/v1/input/audio", input_audio, methods=["POST"]),
             Route("/v1/control/stop", control_stop, methods=["POST"]),
             Route("/v1/app/text", app_text, methods=["POST"]),
+            Route("/v1/app/audio", app_audio, methods=["POST"]),
             Route("/v1/voice", voice_status, methods=["GET"]),
             Route("/v1/voice", voice_calibrate, methods=["POST"]),
             WebSocketRoute("/v1/stream", stream_ws),

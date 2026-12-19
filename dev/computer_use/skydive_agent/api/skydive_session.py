@@ -505,6 +505,7 @@ class SkydiveAppSession:
 
         self.live_on: bool = True
         self.voice = base_runtime.voice
+        self._injecting: bool = False
         self._speech_started_at: float = 0.0
         self._speech_ended_at: float = 0.0
         self._last_final: tuple[str, float] = ("", 0.0)
@@ -967,7 +968,7 @@ class SkydiveAppSession:
         self._asr_tasks.add(t)
         t.add_done_callback(self._asr_tasks.discard)
 
-    async def handle_binary(self, raw: bytes) -> None:
+    async def handle_binary(self, raw: bytes, injected: bool = False) -> None:
         if len(raw) < MEDIA_HEADER.size:
             return
         kind, ts, seq = MEDIA_HEADER.unpack_from(raw)
@@ -998,6 +999,8 @@ class SkydiveAppSession:
             return
 
         if kind == 2:
+            if self._injecting and not injected:
+                return  # a test is playing speech in: the microphone would cut into it
             # 24 kHz mono PCM16 from App MicStreamer
             if len(payload) % 2:
                 return
