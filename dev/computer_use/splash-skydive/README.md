@@ -102,6 +102,14 @@ Finder's folders go through the Go menu; one tab closed per request; a "done" wi
 done is checked; nothing written after a screen-changing action in the same turn is run;
 "open Google" without Chrome is the website.
 
+Two causes of "it did nothing" found after that, both about where keys go: (1) MiniSkydive's
+`open_app` also sent an AppleScript `activate`, for which macOS asks the user to let the app
+control Finder, and the prompt took the keys; AppKit activates instead. (2) The bar's panel
+keeps the keyboard after a launch or after a request typed into it, while the user's app is
+"in front": keys and text are now posted to the user's app's process (`press_keys`,
+`type_keys`), not as from the keyboard. With both, the first requests after a fresh start
+work (Finder's cmd+t had been lost every time).
+
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
 
