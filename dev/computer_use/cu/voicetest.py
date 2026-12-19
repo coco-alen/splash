@@ -29,12 +29,6 @@ SCRIPT = [(6, "Open Calculator and work out thirty seven times forty nine."),
           (14, "Stop."),
           (4, None)]
 
-# --web: the browser by no name, a page by its name, and a search the recognizer may mishear
-WEB = [(6, "Open the browser and open Amazon."),
-       (12, "Search for a cat litter box."),
-       (14, "Scroll down."),
-       (6, None)]
-
 
 def _speech(text: str, seed: int):
     import numpy as np
@@ -69,10 +63,7 @@ def run(argv=None) -> int:
     from . import lines
     from .live import main
 
-    argv = list(argv or [])
-    script = WEB if "--web" in argv else SCRIPT
-    argv = [a for a in argv if a != "--web"]
-    clips = [(gap, text, speech(text) if text else None) for gap, text in script]
+    clips = [(gap, text, speech(text) if text else None) for gap, text in SCRIPT]
     start = time.monotonic()
 
     def mark(what):

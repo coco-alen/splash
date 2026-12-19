@@ -209,64 +209,6 @@ From the user's 04:30 session with `cu live`: the model wrote its commands with 
 breaks between them for 40 s (cause not found; a normal and a thinking turn both keep
 them in a replay), each refused and written again. Such lines are now split.
 
-## Hearing, third pass (2026-12-18, from the 13:33 session)
-
-What went wrong there, from its log: "open the browser" came out as "Open Brother and Open
-App", and the model's answer was `open "Google Chrome"`, which this Mac does not have (the
-prompt named it); "cat litter box" came out as "calendar box", "cat leather box" and "cat
-letter box" and was searched as transcribed; "I want to search for ..." got "I'm ready
-whenever you are" three times; and `command line: open "Wikipedia"` ran nothing.
-
-- **The model says what it heard, then acts.** Its first line for every spoken request is
-  `heard "..."`: the transcript read against the conversation and the screen. It costs
-  about ten tokens (~0.1 s), needs no second model call, and what it heard stands in the
-  conversation in place of the misheard words. Replaying the session's transcripts as
-  text: "Open Brother and Open App" is heard "open the browser", "Cat leather box" on the
-  Amazon page "search for cat litter box", "twelve times tree" "twelve times three".
-  "female address" for "actress" and "just opened image" for "open Images" are still taken
-  as transcribed.
-- **A larger recognizer, with context.** Splash Omni's transcription endpoint takes a
-  `prompt` (Qwen3-ASR reads context from its system turn; 10 lines in
-  `server/audio_frontend.py`). `cu live` sends the running apps, the app in front, a few
-  command words and the last three requests as understood, and uses Qwen3-ASR 1.7B.
-  44 spoken commands (4 voices x 11 phrases both models get right when clean) in white
-  noise, utterances with any wrong word:
-
-  | noise | 0.6B | 0.6B + context | 1.7B | 1.7B + context |
-  |---|---|---|---|---|
-  | 5 dB SNR | 5 | 2 | 2 | 2 |
-  | 0 dB | 10 | 9 | 8 | 5 |
-  | -3 dB | 18 | 13 | 11 | 9 |
-
-  Median time per utterance 23, 27, 54 and 61 ms. These are synthetic voices; `cu live
-  --keep-audio` keeps each utterance's audio in the run folder so recognizers can be
-  compared on the user's own voice.
-- **"The browser" is a browser.** `open "browser"`, a browser that is not installed and
-  `open "https://..."` go to the browser in front, else one running, else Safari (Edge
-  last: only its InPrivate window is the agent's). The prompt names the installed ones.
-  With `--all-apps` the harness's own Chrome for Testing cannot be reached.
-- A wish ("I want to search for X") is a request, done now.
-
-Inco: `deepseek-v4.1-flash:fast` answered 8 of 8 quick requests (0.3 s; 0.4 s with a
-screenshot, which it reads), where `:xfast` is held to 6 a minute. `sglive/run_splash.sh`
-with `INCO=1` now uses `:fast`; the expert of `cu live` stays `kimi-k3.1-pro:fast`.
-
-## A hosted executor (2026-12-18): `cu live --executor`
-
-The local model reads the transcript against the conversation and the screen it has been
-watching and writes one line, `heard "<one precise instruction>"` (0.3-0.5 s); a hosted
-model (`deepseek-v4.1-flash:fast` on Inco by default, thinking off) carries that out with
-the same command lines, guard and checks (`cu/remote.py`: the conversation is kept here
-and sent whole, with the newest four screenshots). It is sent only the windows of the app
-in front; mail, messages, notes, photos and password apps are always blank, and with one
-of those in front the local model acts instead. Browsers in front are shown to it.
-
-First run, four typed requests on the screen, all done: Calculator 37 x 49 in 5 s, the
-TextEdit list in 8 s, an Amazon search in 11 s. The same requests take the local model
-2.5-6 s: a DeepSeek turn is 0.6-4.8 s, a local one 0.1-0.3 s. In that run the local model
-passed "Open Brother" on as "open the brother app" (a brother-usa.com page was opened);
-the brief now carries the examples, checked on text only.
-
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 
 Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for

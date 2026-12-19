@@ -59,7 +59,6 @@ class Streamer:
         self._sent_detail = None  # a finer copy of the last frame sent, for same_as_sent
         self._sent_at = 0.0
         self.frames_sent = 0
-        self.filter = None  # filter(shot) -> the shot as `message` may send it
         self.prefill_seconds = 0.0
         self.paused = threading.Event()  # set while a decision streams: no frame may land
         # between its prompt and its reply
@@ -164,8 +163,6 @@ class Streamer:
             self._sent_thumb, self._sent_at = thumbnail(shot), time.monotonic()
             self._sent_detail = detail(shot)
             self.frames_sent += 1
-        if self.filter is not None:  # what may leave the Mac (a hosted executor)
-            shot = self.filter(shot)
         text = described if described is not None else self.describe()
         stamp = f"[screen at +{time.monotonic() - self.started:.1f} s] {text}"
         if region is not None:

@@ -28,9 +28,7 @@ import uuid
 import wave
 from pathlib import Path
 
-# The 1.7B recognizer with context: in noise it gets half as many utterances wrong as the
-# 0.6B without (9 against 18 of 44 spoken commands at -3 dB), for ~35 ms more (LIVE.md).
-ASR_MODEL = "mlx-community/Qwen3-ASR-1.7B-4bit"
+ASR_MODEL = "mlx-community/Qwen3-ASR-0.6B-4bit"
 TTS_MODEL = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-4bit"
 RATE = 16000  # the microphone's sample rate here
 BLOCK = 480  # 30 ms
@@ -42,15 +40,6 @@ def _ready(port: int) -> bool:
         return True
     except OSError:
         return False
-
-
-def served(port: int) -> str | None:
-    """The model the server on `port` serves."""
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=2) as r:
-            return json.load(r)["data"][0]["id"]
-    except (OSError, ValueError, LookupError):
-        return None
 
 
 def find_omni() -> str | None:
@@ -67,11 +56,6 @@ def ensure_speech(asr_port: int, tts_port: int | None, omni: str | None, log=pri
     default eight lanes reserve 14 GiB, which the language model's 22 leave no room for)."""
     wanted = [(asr_port, ASR_MODEL)] + ([(tts_port, TTS_MODEL)] if tts_port else [])
     missing = [(port, model) for port, model in wanted if not _ready(port)]
-    for port, model in wanted:
-        have = served(port)
-        if have and have != model:
-            log(f"Port {port} serves {have.split('/')[-1]}, not {model.split('/')[-1]}: "
-                "using it as it is (stop that server to get the usual model).")
     if not missing:
         return
     omni = omni or find_omni()
@@ -96,15 +80,8 @@ def ensure_speech(asr_port: int, tts_port: int | None, omni: str | None, log=pri
                              f"{temp}/cu-live-omni-{port}.log")
 
 
-_served: dict[int, str] = {}
-
-
-def transcribe(port: int, samples: bytes, language: str | None = None,
-               prompt: str | None = None) -> str:
-    """The words in 16 kHz mono int16 `samples`; `prompt` is context the recognizer leans
-    toward (names, what was said before), which a Splash Omni without the field ignores."""
-    if port not in _served:
-        _served[port] = served(port) or ASR_MODEL
+def transcribe(port: int, samples: bytes, language: str | None = None) -> str:
+    """The words in 16 kHz mono int16 `samples`."""
     wav = io.BytesIO()
     with wave.open(wav, "wb") as w:
         w.setnchannels(1)
@@ -112,11 +89,9 @@ def transcribe(port: int, samples: bytes, language: str | None = None,
         w.setframerate(RATE)
         w.writeframes(samples)
     boundary = uuid.uuid4().hex
-    fields = {"model": _served[port], "response_format": "json"}
+    fields = {"model": ASR_MODEL, "response_format": "json"}
     if language:
         fields["language"] = language
-    if prompt:
-        fields["prompt"] = " ".join(prompt.replace('"', "'").split())
     body = b"".join(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n'
                     f"{v}\r\n".encode() for k, v in fields.items())
     body += (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
@@ -451,7 +426,7 @@ class Ears:
     def __init__(self, port: int, heard, started=None, ended=None, mouth: Mouth | None = None,
                  language: str | None = None, end_silence: float = 0.45,
                  early: float = 0.2, log=print, partial=None, maybe=None,
-                 talk_key: int | None = None, trace=None, context=None, keep=None):
+                 talk_key: int | None = None, trace=None):
         import numpy
         import sounddevice as sd
         self.np, self.sd = numpy, sd
@@ -462,8 +437,6 @@ class Ears:
         self.end_blocks = round(end_silence * RATE / BLOCK)
         self.early_blocks = round(early * RATE / BLOCK)
         self.talk_key, self.trace = talk_key, trace
-        self.context = context  # context(): words the recognizer is to lean toward
-        self.keep, self._kept = keep, 0  # a folder for each utterance's audio, if asked for
         self._blocks: queue.Queue = queue.Queue()
         self.floor = 60.0  # the room's loudness, tracked while nobody speaks
         self.level = 0.0  # the last block's loudness (for a meter)
@@ -530,14 +503,6 @@ class Ears:
                     lead_in, lead_until = text.strip(), time.monotonic() + 1.2
                     reset()
                     return
-                if text and self.keep is not None:
-                    self._kept += 1
-                    with wave.open(str(Path(self.keep) / f"said{self._kept:03d}.wav"),
-                                   "wb") as w:
-                        w.setnchannels(1)
-                        w.setsampwidth(2)
-                        w.setframerate(RATE)
-                        w.writeframes(b"".join(speech))
                 if text:
                     self.heard(text, {"speech_s": round(len(speech) * BLOCK / RATE, 2),
                                       "wait_s": round(wait_s, 2),
@@ -651,7 +616,6 @@ class Ears:
 
     def _transcribe(self, samples: bytes, box: dict) -> None:
         try:
-            box["text"] = transcribe(self.port, samples, self.language,
-                                     self.context() if self.context else None)
+            box["text"] = transcribe(self.port, samples, self.language)
         except (OSError, ValueError, urllib.error.URLError) as error:
             box["error"] = str(error)

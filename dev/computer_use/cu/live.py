@@ -49,27 +49,15 @@ SPEECH_NOTE = (
     "correct, continue or repeat an earlier request, carry that request out as corrected, from "
     "the screen as it is. A complaint (\"what are you doing\", \"you didn't do it\") means "
     "the last request is still not done: do it now, another way; never apologise, and never "
-    "say you will wait. A wish (\"I want to search for X\", \"I need some pictures of "
-    "X\") is a request: do it now, with your best guess at what is meant; never answer that "
-    "you are ready or ask the user to go ahead. Words that break off (\"open the browser and\") are the start of a "
+    "say you will wait. Words that break off (\"open the browser and\") are the start of a "
     "request: do the part that is clear. If they are a new request, do it; only if they ask "
     "for nothing on the screen, reply with one done line.")
-# With a hosted executor the local model writes only this.
-BRIEF = ("Do not act yet. Reply with exactly one line and nothing after it:\n"
-         "heard \"<the request rewritten as one precise instruction>\"\n"
-         "The instruction is for another agent, which sees the screen but did not hear the "
-         "user: name the app or the site and the exact words to type or click, put misheard "
-         "words right (a word that is not something one asks of a computer is a misheard "
-         "one: \"open brother\" is \"open the browser\", \"cat leather box\" in a shop "
-         "is \"cat litter box\"), and replace \"it\", \"that\" and \"the second one\" with what "
-         "they refer to. Only if the user asks for nothing to be done on the screen, reply "
-         "instead: done \"<a short spoken reply>\".")
 # Backchannels are not requests (SGLive routes them to "ignore"): an utterance made only
 # of these words is dropped, however they are strung together ("Okay. Uh.", "嗯好的").
 FILLER_WORDS = {"uh", "um", "er", "erm", "ah", "oh", "eh", "huh", "mm", "mhm", "hmm", "hm",
                 "ok", "okay", "yeah", "yep", "yes", "right", "sure", "alright", "all", "so",
                 "well", "good", "nice", "cool", "great", "thanks", "thank", "you", "i", "see",
-                "got", "it", "ha", "haha", "aha", "uh-huh", "mhmm"}
+                "got", "it", "ha", "haha"}
 FILLER_CHARS = "嗯啊哦噢呃额好的行对是哈哼呀吧嘛啦哎唉喔谢明白知道了可以"
 # Stopping early is the safe direction: whole-utterance stop words (repeats too), or a clear
 # phrase anywhere in what was said (after SGLive's STOP_WORDS).
@@ -149,10 +137,6 @@ class Live:
         self.last = None  # (request, status, answer) of the last one finished
         self.revising = None  # the request a new utterance interrupted
         self.said: list[tuple[str, str]] = []  # (words, how it went), the conversation
-        self.executor = None  # a hosted model's client: it carries out what is asked
-        self.executor_extra: dict = {}
-        self.heard_as: list[tuple[str, str]] = []  # (as understood, transcript)
-        self._hearing = (0.0, "")
         self.spec = None  # words a task was started on at a pause, not final yet
         self.piece = None  # (words, when they ended) of the last utterance, for stitching
         self.discard = False  # the running task began on half a sentence: drop it
@@ -223,24 +207,6 @@ class Live:
             return
         self.commands.put((text, False))
 
-    def hearing(self) -> str:
-        """What the recognizer is to lean toward: the apps running, the window in front
-        and the last requests as they were understood. It stays on this Mac."""
-        now = time.monotonic()
-        if now - self._hearing[0] > 2.0:
-            import AppKit
-            apps = sorted({a.localizedName() for a in AppKit.NSWorkspace.sharedWorkspace()
-                           .runningApplications() if a.activationPolicy() == 0}
-                          | {"Safari", "Finder", "Calculator", "TextEdit"})
-            front = guard.frontmost()[0]
-            self._hearing = (now, "Spoken commands to an assistant that operates a Mac, in "
-                             "English or Chinese. Apps: " + ", ".join(apps[:25]) + ". In "
-                             f"front: {front}. Typical words: open, the browser, search "
-                             "for, click, type, scroll down, go back, new tab, close, "
-                             "window, Google, stop.")
-        before = "; ".join(w for w, _ in self.heard_as[-3:])
-        return self._hearing[1] + (f" Said before: {before}." if before else "")
-
     # --- the session ---------------------------------------------------------------
 
     def warm(self) -> None:
@@ -283,23 +249,11 @@ class Live:
 
         started = time.time()
         self.busy.set()
-        heard = []
-
-        def on_heard(meant):  # the model's reading of the transcript, before it acts
-            if not heard and not same_words(meant, text):
-                self.log(f'  (heard as: "{meant}")')
-            heard[:] = [meant]
-            self.current = meant
-
-        self.agent.on_heard = on_heard
         try:
             self.current = text
             opening, instruction = self._opening(text)
-            if self.executor is not None:
-                outcome = self._delegated(text, opening, instruction, record, on_heard)
-            else:
-                outcome = self.agent.task(self.session, self.stream, instruction, record,
-                                          opening=[{"role": "user", "content": opening}])
+            outcome = self.agent.task(self.session, self.stream, instruction, record,
+                                      opening=[{"role": "user", "content": opening}])
         finally:
             self.busy.clear()
         status, answer = outcome["status"], outcome.get("answer") or ""
@@ -312,20 +266,15 @@ class Live:
                                 prefill=True)
             self.log("  (the sentence went on; starting again on all of it)")
             return outcome
-        self.run.record({"kind": "task", "id": f"task{n:02d}", "level": 0, "instruction": text, "heard": heard[0] if heard else None,
+        self.run.record({"kind": "task", "id": f"task{n:02d}", "level": 0, "instruction": text,
                          "success": status == "success",
                          "why": "the agent's own verdict (no judge)", "claimed": status,
                          "steps": outcome["steps"], "seconds": outcome["seconds"],
                          "consults": outcome.get("consults", []), "wall": round(wall, 1),
                          "counts": outcome.get("counts", {}), "trace": trace})
-        # What the model took the words to mean goes into the conversation with them: the
-        # next transcript is read against requests as understood, not as misheard.
-        meant = heard[0] if heard and not same_words(heard[0], text) else None
-        self.notes.append(f'- "{meant or text}": {status}' + (f" ({answer})" if answer else ""))
-        self.last = (meant or text, status, answer)
-        self.heard_as.append((meant or text, text))
-        self.said = (self.said + [(text, (f'understood as "{meant}"; ' if meant else "") +
-                                   {"success": "done", "stopped": "stopped by the user"}
+        self.notes.append(f'- "{text}": {status}' + (f" ({answer})" if answer else ""))
+        self.last = (text, status, answer)
+        self.said = (self.said + [(text, {"success": "done", "stopped": "stopped by the user"}
                                    .get(status, status) + (f": {answer}" if answer else ""))]
                      )[-5:]
         # The session goes on: close the task in it, so the next one starts clean.
@@ -346,63 +295,6 @@ class Live:
                      .get(status, "That did not work."), "done")
         self.log(f"  => {status} in {wall:.0f} s, {outcome['steps']} turns"
                  + (f": {answer}" if answer else ""))
-        return outcome
-
-    def _delegated(self, text, opening, instruction, record, on_heard) -> dict:
-        """The local model works out what is asked; the hosted model does it. The local one
-        has the conversation and has watched the screen, so the misheard and the vague
-        ("search it", "the second one") are settled here, and what goes out is one
-        instruction that needs neither."""
-        from . import remote
-        from .lines import system_prompt
-        began = time.monotonic()
-        self.stream.pause()
-        written = []
-
-        def first_line(piece):  # one line is asked for: stop reading at its end
-            written.append(piece)
-            return "\n" not in "".join(written).strip()
-
-        self.session.append([{"role": "user", "content": opening + "\n" + BRIEF}],
-                            prefill=False)
-        content, _, took, _ = self.session.stream(first_line, max_tokens=120)
-        found = re.search(r'^\s*(heard|hear|done)\b\s*"((?:[^"\\\n]|\\.)+)"', content,
-                          re.M | re.I)
-        command, meant = (found.group(1).lower(), found.group(2).replace('\\"', "'").strip()) if found \
-            else ("heard", text)
-        if command == "done" and same_words(meant, text):
-            command = "heard"  # the request given back as a reply: it is the request
-        line = f'{"done" if command == "done" else "heard"} "{meant}"'
-        self.session.append([{"role": "assistant", "content": line}], prefill=True)
-        if command in ("done", "fail") or self.agent.interrupt.is_set():
-            status = "stopped" if self.agent.interrupt.is_set() else "success"
-            return {"status": status, "answer": meant if command == "done" else "",
-                    "steps": 1, "seconds": [took], "counts": {"brief_s": round(took, 2)}}
-        on_heard(meant)
-        if remote.private_front():  # nothing of this app may go out: the local model acts
-            return self.agent.task(self.session, self.stream, meant, record, opening=[
-                {"role": "user", "content": f"Now carry that out. {HOW}"}])
-        self.session.append([{"role": "user", "content": "Another agent carries that out; "
-                              "you will be told how it went."}], prefill=True)
-        session = remote.RemoteSession(self.executor, [
-            {"role": "system", "content": system_prompt(self.anywhere, "", False, False)}],
-            **self.executor_extra)
-        earlier = "".join(f"\n- {m}" for m, _ in self.heard_as[-3:])
-        task = (f"Task: {meant}\n" + (f"Done before this, oldest first:{earlier}\n"
-                                      if earlier else "") +
-                "Start from the screen as it is. " + HOW + " The words of done are spoken "
-                "to the user: one short sentence, in the language of the task.")
-        self.stream.filter, self.agent.text_share = remote.view, remote.shown
-        try:
-            outcome = self.agent.task(session, self.stream, meant, record,
-                                      opening=[{"role": "user", "content": task}])
-        finally:
-            self.stream.filter = self.agent.text_share = None
-            getattr(self.agent, "_describe_cache", {}).clear()
-        outcome.setdefault("counts", {})["brief_s"] = round(took, 2)
-        outcome["counts"]["executor"] = self.executor.model
-        self.log(f"  (understood in {took:.1f} s; {self.executor.model} took "
-                 f"{time.monotonic() - began - took:.1f} s)")
         return outcome
 
     def _opening(self, text: str) -> tuple[str, str]:
@@ -485,10 +377,6 @@ def main(argv=None):
     p.add_argument("--expert", default=DEFAULT_EXPERT,
                    help="the large model asked when the agent is stuck (default %(default)s, "
                    "used when an Inco key is found: $INCO_API_KEY or ~/.config/inco.env)")
-    p.add_argument("--executor", metavar="MODEL", nargs="?", const="deepseek-v4.1-flash:fast",
-                   help="a hosted model on Inco carries out each request, which the local "
-                        "model first puts into one precise instruction (default "
-                        "%(const)s). Screenshots of the app in front go to it.")
     p.add_argument("--no-expert", action="store_true", help="never ask the large model")
     p.add_argument("--no-voice", action="store_true",
                    help="typed commands only: no microphone, no speech")
@@ -503,8 +391,6 @@ def main(argv=None):
     p.add_argument("--push-to-talk", action="store_true",
                    help="listen only while the right Option key is held, and act the moment "
                         "it is let go: no silence to wait out, nothing heard by accident")
-    p.add_argument("--keep-audio", action="store_true",
-                   help="keep each utterance's audio in the run folder (to compare recognizers)")
     p.add_argument("--omni", metavar="PATH", help="the splash-omni command, if not on PATH")
     p.add_argument("--asr-port", type=int, default=8178)
     p.add_argument("--tts-port", type=int, default=8179)
@@ -562,15 +448,6 @@ def main(argv=None):
             mouth = Mouth(args.tts_port, args.voice, args.language, speed=args.speech_speed)
             agent.say = mouth.say
     live = Live(agent, run, g.anywhere, say=mouth.say if mouth else None)
-    if args.executor:
-        if not key:
-            sys.exit("--executor needs the Inco key ($INCO_API_KEY or ~/.config/inco.env).")
-        live.executor = Client(None, None, 400, url="https://api.inco.ai/v1", api_key=key,
-                               model=args.executor, timeout=60)
-        live.executor_extra = {"thinking": {"type": "disabled"}}
-        print(f"Executor: {args.executor} on Inco carries out what the local model "
-              "understood. It is sent screenshots of the app in front (never of mail, "
-              "messages, notes, photos or password apps).")
     if voice:
         import json
 
@@ -596,14 +473,9 @@ def main(argv=None):
             if live.spec is None:  # an early start still waits for its final words
                 agent.hold.clear()
 
-        keep = None
-        if args.keep_audio:  # the user's voice: kept only when asked, only in the run folder
-            keep = run.dir / "audio"
-            keep.mkdir(exist_ok=True)
         ears = Ears(args.asr_port, heard, started=speaking, ended=ended, mouth=mouth,
                     language=args.language, partial=partial, maybe=live.maybe,
-                    talk_key=61 if args.push_to_talk else None, context=live.hearing,
-                    keep=keep).start()  # 61: right Option
+                    talk_key=61 if args.push_to_talk else None).start()  # 61: right Option
         print(("Hold the right Option key and speak; let go when done. "
                if args.push_to_talk else "Listening: say a task. ") + "\"Stop\" stops one. "
               + ("" if mouth is None or not mouth.open_air else
