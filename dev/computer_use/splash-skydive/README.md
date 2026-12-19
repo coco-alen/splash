@@ -136,6 +136,17 @@ into the restart (it used to be done twice). Synthesized speech through the app:
 1.5-2.2 s, tab or page requests 2.2-3.6 s, close window 3.5 s, Finder folder 4.4 s, Back
 4.9 s, new window 6.2 s.
 
+Three finds from timing the first step and from harder requests. (1) The step worked out
+while the user is still speaking was dropped on about half the requests: the screen the model
+had seen and the screen at the end of the sentence came from two captures one pixel row
+apart in size, and an unchanged screen "moved" 2.4%. Compared like with like, the first
+action now starts about 0.55 s after the sentence. (2) Before every key and text the engine
+waited 0.6 s for the keyboard to leave the bar, which it never did; keys are posted to the
+app's process, so the wait is gone. (3) Calculator: characters typed as text were misread, a
+pending sum survives one Escape, and the model clicked buttons one at a time. A sum is now one
+`type "12*34="`: cleared until the display reads 0, typed as keys, and the display read back
+onto the result (2.6 s for a spoken sum, from never finishing).
+
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
 
