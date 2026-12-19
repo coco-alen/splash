@@ -1789,6 +1789,17 @@ class SkyDiveRuntime:
                                     # "Done: ..." with nothing done in this task: a claim, not
                                     # an answer (answers come by `say`). It is held and checked:
                                     # "closed the previous tab" was once said with no action.
+                                    if re.fullmatch(
+                                        r"(?:(?:好的?|收到|已?确认|明白了?|了解|知道了|没问题|嗯+|ok(?:ay)?|got it|understood|noted|sure|alright|roger)[，,。.!！~\s]*)+",
+                                        text, re.IGNORECASE,
+                                    ):
+                                        # A bare acknowledgment of words that asked for nothing
+                                        # ("I'm in.", said to someone else in the room, was
+                                        # answered "好的，收到。" after a check by the verifier):
+                                        # the same as `noop`, and nothing is said.
+                                        said_in_task = False
+                                        cmd_queue.put_nowait(ActionCommand(verb="noop", args={}, raw="noop"))
+                                        return
                                     pending_reply = text
                                     claim_unchecked = True
                                 else:
