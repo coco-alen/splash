@@ -1721,6 +1721,7 @@ class SkyDiveRuntime:
                 task_gui_verbs.extend(
                     r.command.verb for r in step_results
                     if r.command.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS)
+                    and not r.note.startswith("not run:")
                 )
                 task_proof.extend(
                     r.note for r in step_results
