@@ -10,6 +10,7 @@ import asyncio
 import inspect
 import io
 import math
+import re
 import time
 from typing import Any, Awaitable, Callable
 
@@ -2381,6 +2382,18 @@ class SkyDiveRuntime:
                     "reflection_usage": report.usage,
                 })
 
+                only_reply = re.fullmatch(
+                    r"\s*(?:\d+[.)]\s*)?`?(?:done|say)\s+[\"“](.+?)[\"”]`?\s*[.。]?\s*",
+                    decision.next_action_plan or "", re.S)
+                if not decision.task_completed and only_reply and not pending_reply:
+                    # "Not complete; next: done "…"": everything was done, only the sentence
+                    # for the user is owed. It is given now (another fast turn and a second
+                    # check cost four seconds for nothing).
+                    decision.task_completed = True
+                    decision.should_continue = False
+                    decision.next_action_plan = ""
+                    await _reply_now(only_reply.group(1).strip(), step)
+                    said_in_task = True
                 if decision.task_completed and pending_reply:
                     await _reply_now(pending_reply, step)  # verified: now the user is told
                     pending_reply = None
