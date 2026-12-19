@@ -268,18 +268,28 @@ def calculator_display() -> list[str]:
     return [t for t in texts if t]
 
 
-def screen_patch():
-    """The middle of the front window, as numbers: to see whether an action moved anything."""
+def screen_patch(at=None):
+    """The screen round a point (or the middle of the front window), as numbers: to see
+    whether an action moved anything there. Round the point, since the "front window" was
+    once a small popup of Edge's, which a scrolling page behind it left unmoved."""
     import numpy as np
     import Quartz
-    win = next((i["kCGWindowBounds"] for i in guard.onscreen_windows()
-                if i.get("kCGWindowLayer", 0) == 0 and i["kCGWindowBounds"]["Width"] > 200
-                and i["kCGWindowBounds"]["Height"] > 150
-                and str(i.get("kCGWindowOwnerName", "")) != OWN), None)
-    if win is None:
-        return None
-    rect = Quartz.CGRectMake(win["X"] + win["Width"] * 0.03, win["Y"] + win["Height"] * 0.15,
-                             win["Width"] * 0.94, win["Height"] * 0.8)
+    if at is not None:
+        from cu.desktop import screen_points
+        width, height = screen_points()
+        w, h = min(700.0, width * 0.5), min(420.0, height * 0.45)
+        x = min(max(at[0] - w / 2, 0.0), width - w)
+        y = min(max(at[1] - h / 2, 30.0), height - h)
+        rect = Quartz.CGRectMake(x, y, w, h)
+    else:
+        win = next((i["kCGWindowBounds"] for i in guard.onscreen_windows()
+                    if i.get("kCGWindowLayer", 0) == 0 and i["kCGWindowBounds"]["Width"] > 200
+                    and i["kCGWindowBounds"]["Height"] > 150
+                    and str(i.get("kCGWindowOwnerName", "")) != OWN), None)
+        if win is None:
+            return None
+        rect = Quartz.CGRectMake(win["X"] + win["Width"] * 0.03, win["Y"] + win["Height"] * 0.15,
+                                 win["Width"] * 0.94, win["Height"] * 0.8)
     image = Quartz.CGWindowListCreateImage(rect, Quartz.kCGWindowListOptionOnScreenOnly, 0,
                                            Quartz.kCGWindowImageNominalResolution)
     if image is None:
@@ -1053,7 +1063,13 @@ def with_state():
                     await asyncio.sleep(0.18)
                 except Exception:
                     pass
-                before = await asyncio.to_thread(screen_patch)
+                try:
+                    from cu.desktop import screen_points as _points
+                    _w, _h = _points()
+                    spot = (float(cmd.args["x"]) / 1000.0 * _w, float(cmd.args["y"]) / 1000.0 * _h)
+                except Exception:
+                    spot = None
+                before = await asyncio.to_thread(screen_patch, spot)
                 dy = int(cmd.args.get("dy", 0) or 0)
                 result = None
                 if dy and not int(cmd.args.get("dx", 0) or 0):
@@ -1479,12 +1495,15 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
     # The history is kept short, and trimmed while nothing is going on. MiniSkydive lets it
     # grow to 90% of a 128K window and then cuts it to half in the middle of a request: the
     # model then reads 63K tokens again before its first action (21 s for "scroll down a
-    # bit more", in the user's own session). Here it is cut to about 10K once it passes 25K,
+    # bit more", in the user's own session). Here it is cut to about 21K once it passes 42K,
     # after a task has ended, and the new prefix is read back into the cache at once (a few
     # seconds, in the background); only a single very long task still trims in mid-request.
-    cfg.context.rollover_idle_ratio = 0.20
-    cfg.context.evict_target_ratio = 0.08
-    cfg.context.evict_high_ratio = 0.32
+    # (Not shorter than this: at 10K, trimmed after almost every request, the model began to
+    # copy its last turn: it scrolled again when asked to close the page, and wrote its
+    # `done` line several times over.)
+    cfg.context.rollover_idle_ratio = 0.33
+    cfg.context.evict_target_ratio = 0.17
+    cfg.context.evict_high_ratio = 0.50
     cfg.context.desktop_memory_id = memory  # its history on disk, carried across runs
     cfg.vad.speech_dbfs, cfg.vad.hangover_ms = -50.0, 300
     agent = cfg.agent  # the values of MiniSkydive's config.toml
