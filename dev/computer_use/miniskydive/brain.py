@@ -764,6 +764,13 @@ def with_state():
                     before = front_tabs()
                     n = int(cmd.args["n"])
                     error = tab_command(cmd.verb, n)
+                    if error is None and cmd.verb == "select_tab":
+                        for _ in range(8):
+                            now = front_tabs()
+                            if 1 <= n <= len(now) and now[n - 1][2]:
+                                note = f"verified: tab {n} ({now[n - 1][1][:40]!r}) is now the current tab"
+                                break
+                            time.sleep(0.06)
                     if error is None and cmd.verb == "close_tab" and 1 <= n <= len(before):
                         after = front_tabs()
                         if len(after) < len(before):  # (a window's last-but-one tab takes the tab bar with it)

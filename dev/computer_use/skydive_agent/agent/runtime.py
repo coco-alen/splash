@@ -891,6 +891,9 @@ class SkyDiveRuntime:
                 self.history.log_eviction(st["evicted_turns"], st["kept_turns"], st["estimated_tokens"])
             self.memory.append_assistant(instant_cmd.raw, tag="fast_partial_instant_reply")
             self.last_action_finished_at = time.monotonic()
+            # (what the system confirmed of it is the request's proof when the request turns
+            # out to be just this: "open Calculator" then needs no verifier)
+            self._early_done = (time.monotonic(), instant_cmd.verb, res.note if res.ok else "")
             print(f"[EARLY INSTANT] {res.elapsed_ms:.1f}ms -> {instant_cmd.raw}", flush=True)
             return {"status": "early_acted", "partial": text, "instant": True, "actions": [res.to_dict()]}
 
@@ -1236,6 +1239,14 @@ class SkyDiveRuntime:
         last_shortcut = ""  # the command-key shortcut pressed last in this task
         last_proven = False  # the task's latest action was confirmed by the system
         all_proven = True  # ... and so was every action before it
+        early = getattr(self, "_early_done", None)
+        self._early_done = None
+        if (early and time.monotonic() - early[0] < 10.0 and early[2].startswith("verified:")
+                and source in ("voice", "text", "ws_text") and not proactive_watch):
+            # the request's first action was already taken while it was being spoken
+            task_gui_verbs.append(early[1])
+            task_proof.append(early[2])
+            last_proven = True
 
         async def _reply_now(text: str, at_step: int) -> None:
             cmd = ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"')
