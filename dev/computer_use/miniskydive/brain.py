@@ -1029,6 +1029,16 @@ def with_state():
                 # (the pointer lay over something that takes the wheel for itself).
                 from cu.desktop import browsers
                 start = time.perf_counter()
+                try:
+                    # The pointer goes there first, and what its arrival changes (a link lit up
+                    # under it) is in the "before": a page at its end then reads as not moved.
+                    from cu import control
+                    from cu.desktop import screen_points
+                    width, height = screen_points()
+                    control.move(float(cmd.args["x"]) / 1000.0 * width, float(cmd.args["y"]) / 1000.0 * height)
+                    await asyncio.sleep(0.18)
+                except Exception:
+                    pass
                 before = await asyncio.to_thread(screen_patch)
                 result = await execute(self, cmd, frame)
                 if not result.ok or before is None:

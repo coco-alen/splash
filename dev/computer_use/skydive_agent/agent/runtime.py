@@ -695,6 +695,14 @@ class SkyDiveRuntime:
         return bool(_re.search(pattern, goal, _re.IGNORECASE))
 
     @staticmethod
+    def _asks(goal: str) -> bool:
+        """The request wants an answer, not only an action ("搜一下 X 多少钱", "what does it say")."""
+        import re as _re
+        return bool(_re.search(
+            r"[?？]\s*$|多少|几个|几点|什么|哪个|哪些|哪里|是谁|怎么样|如何|告诉我|讲了|说了|"
+            r"\b(how much|how many|what|which|who|when|where|tell me|price)\b", goal, _re.IGNORECASE))
+
+    @staticmethod
     def _previous_one(goal: str) -> bool:
         """The request names the one in use before the current one."""
         import re as _re
@@ -2098,7 +2106,16 @@ class SkyDiveRuntime:
                         and source in ("voice", "text", "ws_text") and not proactive_watch
                         and self._one_thing(goal) and len(task_gui_verbs) == 1 and bool(task_proof)
                         and all(r.ok for r in step_results) and not said_in_task
+                        and not self._asks(goal)
                     )
+                    if self._asks(goal) and source in ("voice", "text", "ws_text") and not proactive_watch:
+                        # A question is not answered by the search for it ("已在维基百科搜索…" to
+                        # "北京的人口是多少"): the next turn reads the answer off the new screen.
+                        pending_fast_summary += (
+                            ". The user's request is a QUESTION: it is not finished by this action. Read the answer off "
+                            "the new screenshot and give it: done \"the answer, in the user's language\" (scroll or open a "
+                            "result first if the answer is not yet visible)"
+                        )
                     from_reflect = False
                     all_steps.append({
                         "step": step,
@@ -2169,6 +2186,7 @@ class SkyDiveRuntime:
                     and source in ("voice", "text", "ws_text")
                     and all(r.ok for r in burst_action_results)
                 )
+                trivial = trivial and not self._asks(goal)  # (an answer is checked: it must be on the screen)
                 needs_reflect = (
                     self.cfg.agent.reflect_mode.lower() == "always"
                     or (any_gui_executed_in_task and not trivial)
