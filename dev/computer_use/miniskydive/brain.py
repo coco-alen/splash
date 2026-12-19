@@ -112,6 +112,27 @@ def to_front() -> None:
                 break
 
 
+def press_keys(combo: str) -> None:
+    """A key or shortcut for the user's app. Normally posted as from the keyboard; when the
+    assistant's own bar holds the keyboard even after the app was brought forward (its
+    panel stays key: after a launch, after a request typed into it), posted to the app's
+    process directly. Finder's cmd+t was lost to the bar on every first request."""
+    import Quartz
+
+    from cu import control
+    to_front()
+    if not keys_go_to_own():
+        control.key(combo, strict=False)
+        return
+    mods, key = control.normalize_combo(combo, False)
+    pid = front_app()[1]
+    for down in (True, False):
+        event = Quartz.CGEventCreateKeyboardEvent(None, control.KEYCODES[key], down)
+        Quartz.CGEventSetFlags(event, control.flags_of(mods))
+        Quartz.CGEventPostToPid(pid, event)
+        time.sleep(0.03)
+
+
 def front_tabs():
     """The tab buttons of the front window, left to right: [(element, title, current)]."""
     import ApplicationServices as AX
@@ -159,7 +180,7 @@ def tab_command(verb: str, n: int) -> str | None:
         AX.AXUIElementPerformAction(tabs[n - 1][0], "AXPress")
         time.sleep(0.25)
     if verb == "close_tab":
-        control.key("cmd+w", strict=False)  # (strict is the suite's sandbox rule)
+        press_keys("cmd+w")
         time.sleep(0.3)
         back = current if current < n else current - 1
         tabs = front_tabs()
@@ -647,8 +668,7 @@ def with_state():
                 # Keys are pressed from here (cu.control): through the app the same shortcut
                 # had no effect in Finder, four times out of four.
                 try:
-                    from cu import control
-                    control.key(combo, strict=False)
+                    press_keys(combo)
                     return ActionResult(command=cmd, ok=True, elapsed_ms=30.0)
                 except Exception:
                     pass  # a key name cu does not know: the app's own way
