@@ -38,7 +38,7 @@ from skydive_agent.actions.executor import MacOSExecutor, coords_to_logical
 from skydive_agent.agent.runtime import SkyDiveRuntime
 from skydive_agent.config import AppConfig
 from skydive_agent.llm.client import UnifiedDualModeLLM
-from skydive_agent.types import ActionResult, ScreenFrame
+from skydive_agent.types import ActionCommand, ActionResult, ScreenFrame
 
 from cu import guard, remote
 from cu.control import Refused
@@ -551,6 +551,15 @@ def with_state():
                     return ActionResult(command=cmd, ok=False, elapsed_ms=0.0, error=(
                         "cmd+w is not used while several tabs are open: say which tab with "
                         f"`close_tab N`. Tabs: {listing}"))
+            if cmd.verb == "open_app" and re.fullmatch(
+                    r"\s*(google( chrome)?|chrome|谷歌(浏览器)?)\s*", str(cmd.args.get("text", "")), re.I):
+                from skydive_agent.actions.executor import _installed
+                if not _installed("Google Chrome"):
+                    # "Open Google" on a Mac without Chrome is the website, in the browser there
+                    # is: opening the default browser instead was reported as done, and the
+                    # next request then worked on whatever page was in front.
+                    cmd = ActionCommand(verb="open_url", args={"text": "https://www.google.com"},
+                                        raw='open_url "https://www.google.com"')
             if cmd.verb in ("press", "hotkey"):
                 keys = [str(k).lower() for k in cmd.args.get("keys") or []]
                 combo = "+".join(keys)
