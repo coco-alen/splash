@@ -70,6 +70,21 @@ Measured on 2026-12-19 (typed requests; local Qwen4 acting, Kimi Pro Fast verify
 The spread is the local model in Finder's dialogs: when it guesses shortcuts it needs the
 planner two or three times. After five steps without `done` the planner takes over.
 
+Added after the user's own sessions of 2026-12-19:
+
+- **Understood before the sentence is over.** 0.1 s into a pause the words so far are
+  transcribed and the local model works out its first step during the rest of the hangover
+  (`speculate`); if nothing more is said, that step runs at once. Through the app: "关掉这个
+  网页" acted on 0.3 s after the voice stopped, a question answered 0.4 s after.
+- **Nothing is claimed before it is checked.** The reply of a task that touched the screen
+  is held until the verifier agrees ("searched for X" had been announced over an empty box).
+- **`type_in N "text"`** with the page's text fields numbered in the State line: a search
+  is one step (the local model's click had landed on Google's logo, not its box).
+- **Other talk does not cancel a task**: while one runs, speech is first judged (one word
+  from the local model, 0.15 s) to be for the assistant or not.
+- Qwen3-ASR 1.7B (4-bit, port 8182) in place of the 0.6B; scroll direction through the app;
+  "the browser" is the default browser; a failed command ends its turn's chain.
+
 **Voice.** A sentence said on request (Settings > General > Whose voice > Calibrate) sets the
 user's level; an utterance under 30% of it is dropped before it is transcribed, and partial
 transcripts of such a voice start nothing. The microphone then runs without automatic gain,
