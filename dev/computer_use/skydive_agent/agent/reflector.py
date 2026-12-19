@@ -90,7 +90,10 @@ class PostActionReflector:
             )
         else:
             bounds_note = ""
-        loop_block = f"\nWARNING: {loop_note}\n" if loop_note else "\n"
+        if loop_note.startswith("NOTE: "):
+            loop_block = f"\n{loop_note[6:]}\n"
+        else:
+            loop_block = f"\nWARNING: {loop_note}\n" if loop_note else "\n"
         reflect_prompt = (
             f"[MODE: LOW_THINK_REFLECT]\n"
             f"Timestamp: {format_ts()}\n"

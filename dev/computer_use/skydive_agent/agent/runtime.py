@@ -1683,9 +1683,24 @@ class SkyDiveRuntime:
                     repeated_same_action = cycle_len > 0
 
                 fast_emitted_done = any(r.command.verb == "done" for r in step_results)
+                # A first step that is whole in itself (opened something, closed or chose a tab,
+                # wrote into a field, scrolled) goes straight to the verifier, which also words
+                # the reply: the fast model's extra turn only to say "done" cost 2.5 s before
+                # the 2.5-3 s of checking could even begin.
+                straight_to_verifier = (
+                    self.cfg.agent.reflect_mode.lower() == "auto"
+                    and step == 1 and not fast_emitted_done and had_gui_action
+                    and not proactive_watch and not early_partial
+                    and all(r.ok for r in step_results)
+                    and all(
+                        r.command.verb in ("open_app", "open_url", "close_tab", "select_tab", "type_in", "press", "scroll", "say")
+                        for r in step_results
+                    )
+                )
                 fast_stopped = (
                     (not step_results)
                     or fast_emitted_done
+                    or straight_to_verifier
                     or fast_escalated
                     or (not had_gui_action)
                     or repeated_same_action
@@ -1788,6 +1803,13 @@ class SkyDiveRuntime:
                         f"Fast executor waited {consecutive_waits} consecutive steps without acting. "
                         "Check the latest screen state and decide whether to act now or conclude."
                     )
+                elif straight_to_verifier:
+                    loop_note = (
+                        "The fast executor has acted once and has not reported yet. If that completes the user's goal, set "
+                        "task_completed=true and put in next_action_plan exactly one line `say \"one short sentence telling the user what was done\"` "
+                        "in the language of the user's request. If more is needed, plan the remaining steps as usual."
+                    )
+                    loop_note = "NOTE: " + loop_note
                 elif fast_gave_up_noop:
                     loop_note = (
                         "Fast executor emitted `noop` without answering or acting on the user's direct request. "
