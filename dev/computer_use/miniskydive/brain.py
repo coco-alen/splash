@@ -1096,21 +1096,22 @@ def with_state():
                 if not moved and front_app()[0] in browsers() and int(cmd.args.get("dy", 0) or 0) != 0:
                     down = int(cmd.args.get("dy", 0)) > 0
                     try:
+                        # (Page Down / Page Up only, and only for a scroll of some size: arrow
+                        # keys sent a Safari page at its top to its very end, twice.)
                         if abs(int(cmd.args["dy"])) >= 400:
                             press_keys("pagedown" if down else "pageup")
-                        else:
-                            for _ in range(6):
-                                press_keys("down" if down else "up")
-                        how = " (by key: the wheel had no effect where the pointer was)"
-                        moved = await asyncio.to_thread(patch_moved, before)
+                            how = " (by key: the wheel had no effect where the pointer was)"
+                            moved = await asyncio.to_thread(patch_moved, before)
                     except Exception:
                         pass
                 elapsed = (time.perf_counter() - start) * 1000.0
                 if moved:
                     return ActionResult(command=cmd, ok=True, note="verified: scrolled" + how, elapsed_ms=elapsed)
+                way = "top" if int(cmd.args.get("dy", 0) or 0) < 0 else "end"
                 return ActionResult(command=cmd, ok=False, elapsed_ms=elapsed, error=(
-                    "nothing on the screen moved: either it is already at its end, or X Y was not over the "
-                    "part that scrolls. Put X Y inside the list, sidebar or page to scroll (not over a video or a toolbar)"))
+                    f"nothing on the screen moved: most likely it is already at its {way} (then do not scroll again: "
+                    f"tell the user so in `done`). Only if X Y was plainly not over the part that scrolls (a video, a "
+                    "toolbar, another pane), scroll once more with X Y inside the list, sidebar or page"))
             if cmd.verb == "open_url":
                 # In the browser the user has in front (Safari was in front and "go to Amazon"
                 # opened it in the default browser instead; the user had to ask again).
