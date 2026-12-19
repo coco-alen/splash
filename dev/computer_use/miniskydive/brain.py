@@ -131,21 +131,41 @@ def press_keys(combo: str) -> None:
 
 
 def type_keys(text: str) -> None:
-    """Text for the user's app, posted to its process for the same reason (no modifier
-    flags: text typed with cmd still down became shortcuts)."""
+    """Text for the user's app, posted to its process (no modifier flags: text typed with cmd
+    still down became shortcuts). Into a text field it goes as characters, whatever the
+    input method. Where no text field has the keyboard (Calculator, a canvas), the app reads
+    keys, not characters: "12*34=" typed as characters came out as something else there, so
+    each character that has a key goes as that key."""
+    import ApplicationServices as AX
     import Quartz
+
+    from cu import control
+    from cu.axtree import _attr
     to_front()
     pid = front_app()[1]
+    focus = _attr(AX.AXUIElementCreateApplication(pid), "AXFocusedUIElement")
+    role = str(_attr(focus, "AXRole") or "") if focus is not None else ""
+    as_keys = role not in TEXT_ROLES and role not in ("AXWebArea",) and not any(ord(ch) > 126 for ch in text)
+    shifted = dict(zip('!@#$%^&*()_+{}|:"<>?~', "1234567890-=[]\\;',./`"))
     for ch in text:
         if ch == "\n":
             press_keys("enter")
             continue
+        code, flags = 0, 0
+        if as_keys:
+            base = shifted.get(ch) or (ch.lower() if ch.isalpha() else ch)
+            if ch == " ":
+                base = "space"
+            if base in control.KEYCODES:
+                code = control.KEYCODES[base]
+                if ch in shifted or ch.isupper():
+                    flags = Quartz.kCGEventFlagMaskShift
         for down in (True, False):
-            event = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
+            event = Quartz.CGEventCreateKeyboardEvent(None, code, down)
             Quartz.CGEventKeyboardSetUnicodeString(event, len(ch), ch)
-            Quartz.CGEventSetFlags(event, 0)
+            Quartz.CGEventSetFlags(event, flags)
             Quartz.CGEventPostToPid(pid, event)
-        time.sleep(0.008)
+        time.sleep(0.02 if as_keys else 0.008)
 
 
 def menu_bar() -> list[str]:
