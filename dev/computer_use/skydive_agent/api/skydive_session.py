@@ -1185,8 +1185,27 @@ class SkydiveAppSession:
                 await self._start_task(text, source="text")
             return
 
+        if etype == "input.audio.begin":
+            # Push-to-talk: the key or the bar's tag has just gone down. What is said until it
+            # is let go is the request, whoever else is talking; the screen goes into the
+            # model's cache meanwhile.
+            self._ptt_audio.clear()
+            self._last_final = ("", 0.0)
+            self._speech_started_at = time.monotonic()
+            self.runtime.set_soft_pause(True)
+            if self.runtime.is_idle:
+                asyncio.create_task(self.runtime.prime_frame())
+            await self.emit("live.activity", who="user", active=True)
+            await self.set_label("Listening")
+            return
+
         if etype == "input.audio.end":
-            if not self._ptt_audio:
+            self._speech_ended_at = time.monotonic()
+            await self.emit("live.activity", who="user", active=False)
+            if len(self._ptt_audio) < 24000 * 2 * 0.25:  # under a quarter second: a slip of the finger
+                self._ptt_audio.clear()
+                self.runtime.set_soft_pause(False)
+                await self.set_label("Idle")
                 return
             pcm24k = bytes(self._ptt_audio)
             self._ptt_audio.clear()

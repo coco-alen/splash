@@ -198,6 +198,21 @@ struct SettingsWindowView: View {
                     .foregroundStyle(.secondary)
             }
 
+            Section("Microphone") {
+                Picker("Listen", selection: $vm.pushToTalk) {
+                    Text("Always (open microphone)").tag(false)
+                    Text("Only while held (push-to-talk)").tag(true)
+                }
+                .pickerStyle(.segmented)
+                Picker("Key to hold", selection: $vm.talkKey) {
+                    ForEach(MiniSkydiveViewModel.talkKeys, id: \.code) { Text($0.name).tag($0.code) }
+                }
+                .disabled(!vm.pushToTalk)
+                Text("With push-to-talk, hold the status box on the bar with the mouse, or hold the key, speak, and let go. Nothing else the microphone picks up is heard.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Whose voice") {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {

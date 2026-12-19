@@ -158,6 +158,12 @@ struct FloatingCompanionView: View {
         case .connecting: return ("SYNC", MSDesign.amber, false)
         case .unreachable: return ("RETRY", MSDesign.rose, false)
         case .connected:
+            if vm.pushToTalk && vm.isTalking {
+                return ("LISTENING", MSDesign.coral, false)
+            }
+            if vm.pushToTalk && vm.activeTask == nil && vm.phase != .working && !vm.isReplying {
+                return ("HOLD TO TALK", MSDesign.emerald, false)
+            }
             if vm.isSpeaking {
                 return ("HEARING", MSDesign.coral, false)
             }
@@ -201,52 +207,37 @@ struct FloatingCompanionView: View {
                 .frame(width: 16, height: 36)
                 .overlay(
                     Image(systemName: "circle.grid.2x3.fill")
-                        .font(.system(size: 9, weight: .semibold))
+                        .font(.system(size: 11, weight: .bold))
                         .rotationEffect(.degrees(90))
-                        .foregroundStyle(MSDesign.ink2.opacity(0.55))
+                        .foregroundStyle(MSDesign.ink2.opacity(0.9))
                         .allowsHitTesting(false)
                 )
                 .help("Drag to move")
 
-            // Left: Live Voice & Vision toggle pill with animated sine waveform
-            Button {
-                if vm.liveEnabled {
-                    vm.stopCurrentTask()
-                    vm.setLive(false)
-                } else {
-                    vm.setLive(true)
-                }
-            } label: {
-                HStack(spacing: 7) {
-                    ZStack {
-                        Circle()
-                            .fill(vm.liveEnabled ? info.color.opacity(0.18) : Color.primary.opacity(0.08))
-                            .frame(width: 30, height: 30)
-                        if vm.liveEnabled {
-                            BarWaveform(speaking: vm.isSpeaking, level: Double(vm.micLevel), color: info.color)
-                        } else {
-                            Image(systemName: "mic.slash.fill")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                        }
+            // Left: the status box. With an open microphone it toggles listening; with
+            // push-to-talk it is the tag to hold while speaking.
+            if vm.pushToTalk {
+                talkPill(info)
+                    .gesture(
+                        DragGesture(minimumDistance: 0)
+                            .onChanged { _ in vm.talk(true) }
+                            .onEnded { _ in vm.talk(false) }
+                    )
+                    .help("Hold to talk (or hold \(vm.talkKeyName))")
+            } else {
+                Button {
+                    if vm.liveEnabled {
+                        vm.stopCurrentTask()
+                        vm.setLive(false)
+                    } else {
+                        vm.setLive(true)
                     }
-                    Text(info.label)
-                        .font(.system(size: 10, weight: .bold, design: .monospaced))
-                        .foregroundStyle(vm.liveEnabled ? info.color : .secondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: 116, alignment: .leading)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.trailing, 4)
+                } label: {
+                    talkPill(info)
                 }
-                .padding(.leading, 3)
-                .padding(.trailing, 6)
-                .frame(height: 36)
-                .background(Capsule().fill(vm.liveEnabled ? info.color.opacity(0.15) : Color.primary.opacity(0.08)))
-                .overlay(Capsule().strokeBorder(vm.liveEnabled ? info.color.opacity(0.72) : Color.primary.opacity(0.30), lineWidth: 1.2))
-                .clipShape(Capsule())
+                .buttonStyle(.plain)
+                .help(vm.liveEnabled ? "Click to pause 24/7 voice & vision (⌃Space)" : "Click to start 24/7 voice & vision (⌃Space)")
             }
-            .buttonStyle(.plain)
-            .help(vm.liveEnabled ? "Click to pause 24/7 voice & vision (⌃Space)" : "Click to start 24/7 voice & vision (⌃Space)")
 
             if !vm.barCollapsed {
             // Center: Direct inline prompt input
@@ -334,6 +325,38 @@ struct FloatingCompanionView: View {
                 lineWidth: (vm.isSpeaking || inputFocused) ? 1.6 : 1
             )
         )
+    }
+
+    /// The status box: a waveform (or a muted microphone) and the state in a word.
+    private func talkPill(_ info: (label: String, color: Color, busy: Bool)) -> some View {
+        let lit = vm.liveEnabled || vm.pushToTalk
+        return HStack(spacing: 7) {
+                ZStack {
+                    Circle()
+                        .fill(lit ? info.color.opacity(0.18) : Color.primary.opacity(0.08))
+                        .frame(width: 30, height: 30)
+                    if lit {
+                        BarWaveform(speaking: vm.isSpeaking || vm.isTalking, level: Double(vm.micLevel), color: info.color)
+                    } else {
+                        Image(systemName: "mic.slash.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Text(info.label)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(lit ? info.color : .secondary)
+                    .lineLimit(1)
+                    .frame(maxWidth: 116, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, 4)
+            }
+            .padding(.leading, 3)
+            .padding(.trailing, 6)
+            .frame(height: 36)
+            .background(Capsule().fill(lit ? info.color.opacity(0.15) : Color.primary.opacity(0.08)))
+            .overlay(Capsule().strokeBorder(lit ? info.color.opacity(0.72) : Color.primary.opacity(0.30), lineWidth: 1.2))
+            .clipShape(Capsule())
     }
 
     private func barIconButton(_ icon: String, active: Bool, help: String, action: @escaping () -> Void) -> some View {

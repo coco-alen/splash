@@ -88,6 +88,41 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
         notifyMain { $0.sessionDidChangeConnection(.offline, detail: nil) }
     }
 
+    /// Push-to-talk: the microphone runs but nothing is sent except between `beginTalk` and
+    /// `endTalk` (the engine keeps what it gets while live is off, and transcribes it at the end).
+    public private(set) var pushToTalk = false
+    public private(set) var talking = false
+
+    public func setPushToTalk(_ on: Bool) {
+        pushToTalk = on
+        talking = false
+        if on {
+            wantLive = false
+            sendJSON(type: "live.stop", data: [:])
+            micCapture.isMuted = true
+            if !isStopped { micCapture.start() }  // kept running, so that a press has no start-up gap
+        }
+    }
+
+    public func beginTalk() {
+        guard pushToTalk, !talking, !isStopped else { return }
+        talking = true
+        sendJSON(type: "input.audio.begin", data: [:])
+        micCapture.isMuted = false
+        micCapture.start()
+    }
+
+    public func endTalk() {
+        guard pushToTalk, talking else { return }
+        talking = false
+        // the last syllable is still in the air when the key comes up
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self, self.pushToTalk, !self.talking else { return }
+            self.micCapture.isMuted = true
+            self.sendJSON(type: "input.audio.end", data: [:])
+        }
+    }
+
     public func setLive(_ enabled: Bool) {
         wantLive = enabled
         micCapture.isMuted = !enabled
@@ -474,7 +509,13 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
             sessionId = (d["session"] as? String) ?? ""
             notifyMain { $0.sessionDidChangeConnection(.connected, detail: d["provider"] as? String) }
             Task { await screenCapture.start(includeOwnWindows: includeOwnWindows) }
-            if wantLive {
+            if pushToTalk {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !self.isStopped, self.pushToTalk else { return }
+                    self.micCapture.isMuted = true
+                    self.micCapture.start()
+                }
+            } else if wantLive {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, !self.isStopped, self.wantLive else { return }
                     self.micCapture.isMuted = false
@@ -500,8 +541,10 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
         case "live.state":
             let on = (d["on"] as? Bool) ?? false
             wantLive = on
-            micCapture.isMuted = !on
-            if on { micCapture.start() }
+            if !pushToTalk {
+                micCapture.isMuted = !on
+                if on { micCapture.start() }
+            }
             notifyMain { $0.sessionDidChangeLiveState(on, provider: d["provider"] as? String) }
 
         case "live.activity":

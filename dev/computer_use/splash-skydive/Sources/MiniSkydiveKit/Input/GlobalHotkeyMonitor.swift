@@ -22,6 +22,51 @@ public final class GlobalHotkeyMonitor {
         case toggleDraw = 3
     }
 
+    /// Push-to-talk: the key code of a modifier key held to speak (61 right Option, 54 right
+    /// Command, 60 right Shift, 62 right Control; nil for none), and what its going down and
+    /// coming up do.
+    public var talkKeyCode: UInt16? = 61
+    public var onTalkKey: ((Bool) -> Void)?
+    private var talkKeyDown = false
+    private var flagMonitors: [Any] = []
+
+    private static func flag(for keyCode: UInt16) -> NSEvent.ModifierFlags {
+        switch keyCode {
+        case 61, 58: return .option
+        case 54, 55: return .command
+        case 60, 56: return .shift
+        case 62, 59: return .control
+        default: return []
+        }
+    }
+
+    private func handleFlags(_ event: NSEvent) {
+        guard let code = talkKeyCode else { return }
+        if event.keyCode == code {
+            let down = event.modifierFlags.contains(Self.flag(for: code))
+            guard down != talkKeyDown else { return }
+            talkKeyDown = down
+            DispatchQueue.main.async { [weak self] in self?.onTalkKey?(down) }
+        } else if talkKeyDown && !event.modifierFlags.contains(Self.flag(for: code)) {
+            talkKeyDown = false  // let go while another key's event came first
+            DispatchQueue.main.async { [weak self] in self?.onTalkKey?(false) }
+        }
+    }
+
+    private func installTalkKeyMonitors() {
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: { [weak self] ev in
+            self?.handleFlags(ev)
+        }) {
+            flagMonitors.append(global)
+        }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { [weak self] ev in
+            self?.handleFlags(ev)
+            return ev
+        }) {
+            flagMonitors.append(local)
+        }
+    }
+
     public init() {}
 
     deinit {
@@ -29,6 +74,7 @@ public final class GlobalHotkeyMonitor {
     }
 
     public func start() {
+        installTalkKeyMonitors()
         registerCarbonHotkeys()
         installEscapeMonitors()
     }

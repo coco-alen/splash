@@ -59,6 +59,50 @@ final class MiniSkydiveViewModel: ObservableObject {
     }
 
     // Vision LLM + ASR API config
+    /// Push-to-talk: the microphone is heard only while the bar's tag or the talk key is held.
+    @Published var pushToTalk: Bool {
+        didSet {
+            defaults.set(pushToTalk, forKey: "ms.pushToTalk")
+            applyTalkMode()
+        }
+    }
+    /// The modifier key held to speak (its key code; 0 for none).
+    @Published var talkKey: Int {
+        didSet {
+            defaults.set(talkKey, forKey: "ms.talkKey")
+            hotkeys.talkKeyCode = talkKey == 0 ? nil : UInt16(talkKey)
+        }
+    }
+    @Published var isTalking: Bool = false
+
+    static let talkKeys: [(name: String, code: Int)] = [
+        ("Right Option", 61), ("Right Command", 54), ("Right Shift", 60), ("Right Control", 62), ("None", 0),
+    ]
+    var talkKeyName: String { Self.talkKeys.first(where: { $0.code == talkKey })?.name ?? "the key" }
+
+    func applyTalkMode() {
+        isTalking = false
+        if pushToTalk {
+            liveEnabled = false
+            isSpeaking = false
+            session.setPushToTalk(true)
+        } else {
+            session.setPushToTalk(false)
+            setLive(true)
+        }
+    }
+
+    func talk(_ down: Bool) {
+        guard pushToTalk, connection == .connected, down != isTalking else { return }
+        isTalking = down
+        if down {
+            speaker.stop()
+            session.beginTalk()
+        } else {
+            session.endTalk()
+        }
+    }
+
     /// The bar reduced to its status box (with a control to open it again).
     @Published var barCollapsed: Bool = false
     /// Replies and transcripts on one line instead of a card.
@@ -160,6 +204,8 @@ final class MiniSkydiveViewModel: ObservableObject {
         self.driveMode = defaults.object(forKey: "ms.driveMode") == nil ? true : defaults.bool(forKey: "ms.driveMode")
         self.letModelSeeOwnWindow = defaults.bool(forKey: "ms.seeOwnWindow")
         self.routeRepliesToCaptions = defaults.bool(forKey: "ms.routeCaptions")
+        self.pushToTalk = defaults.bool(forKey: "ms.pushToTalk")
+        self.talkKey = defaults.object(forKey: "ms.talkKey") == nil ? 61 : defaults.integer(forKey: "ms.talkKey")
         self.startCollapsed = defaults.bool(forKey: "ms.startCollapsed")
         self.barCollapsed = defaults.bool(forKey: "ms.startCollapsed")
         self.outputCollapsed = defaults.bool(forKey: "ms.startCollapsed")
@@ -253,6 +299,8 @@ final class MiniSkydiveViewModel: ObservableObject {
                 self.connectionNote = nil
                 await self.syncConfigFromBackend()
                 await self.syncVoiceCalibration()
+                if self.pushToTalk { self.liveEnabled = false }
+                self.session.setPushToTalk(self.pushToTalk)
                 self.session.connect(
                     liveOn: self.liveEnabled,
                     driveMode: self.driveMode,
@@ -535,7 +583,14 @@ final class MiniSkydiveViewModel: ObservableObject {
 
     private func wireHotkeys() {
         hotkeys.onToggleVoiceMute = { [weak self] in
-            Task { @MainActor in self?.toggleLive() }
+            Task { @MainActor in
+                guard let self, !self.pushToTalk else { return }
+                self.toggleLive()
+            }
+        }
+        hotkeys.talkKeyCode = talkKey == 0 ? nil : UInt16(talkKey)
+        hotkeys.onTalkKey = { [weak self] down in
+            Task { @MainActor in self?.talk(down) }
         }
         hotkeys.onToggleFloatingBar = { [weak self] in
             Task { @MainActor in self?.onToggleBarRequested?() }
