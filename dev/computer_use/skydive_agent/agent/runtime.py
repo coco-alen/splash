@@ -441,6 +441,13 @@ class SkyDiveRuntime:
         return saved
 
     def _capture_if_enabled(self, label: str) -> ScreenFrame | None:
+        if SkyDiveRuntime.direct_frame is not None and label == "initial":
+            # The request's screenshot by the same capture as every other the model is shown
+            # (same size, and with what the user has drawn on the screen in it).
+            try:
+                return self._store_captured_frame(SkyDiveRuntime.direct_frame(self._frame_seq + 1), label)
+            except Exception:
+                pass
         if self._frame_provider is not None:
             self._frame_seq += 1
             f = self._frame_provider(self._frame_seq)

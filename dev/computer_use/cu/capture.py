@@ -76,8 +76,21 @@ class Screen:
         if display is None:
             raise CaptureError("the main display is not shareable")
         hidden = [a for a in content.applications() if str(a.bundleIdentifier()) in EXCLUDE]
+        # ... except a window of theirs that covers the whole display: the canvas the user
+        # draws on (a circle round something, a word written with the marker). Left out with
+        # the rest, the model was asked "can you see what I circled?" about ink it was never shown.
+        kept = []
+        if hidden:
+            area = float(display.width()) * float(display.height())
+            for window in content.windows():
+                app = window.owningApplication()
+                if app is None or str(app.bundleIdentifier()) not in EXCLUDE:
+                    continue
+                frame = window.frame()
+                if area and frame.size.width * frame.size.height >= 0.85 * area:
+                    kept.append(window)
         self._filter = SCK.SCContentFilter.alloc().initWithDisplay_excludingApplications_exceptingWindows_(
-            display, hidden, [])
+            display, hidden, kept)
         self._filter_at = time.monotonic()
         return self._filter
 

@@ -268,6 +268,44 @@ def calculator_display() -> list[str]:
     return [t for t in texts if t]
 
 
+def screen_patch():
+    """The middle of the front window, as numbers: to see whether an action moved anything."""
+    import numpy as np
+    import Quartz
+    win = next((i["kCGWindowBounds"] for i in guard.onscreen_windows()
+                if i.get("kCGWindowLayer", 0) == 0 and i["kCGWindowBounds"]["Width"] > 200
+                and i["kCGWindowBounds"]["Height"] > 150
+                and str(i.get("kCGWindowOwnerName", "")) != OWN), None)
+    if win is None:
+        return None
+    rect = Quartz.CGRectMake(win["X"] + win["Width"] * 0.03, win["Y"] + win["Height"] * 0.15,
+                             win["Width"] * 0.94, win["Height"] * 0.8)
+    image = Quartz.CGWindowListCreateImage(rect, Quartz.kCGWindowListOptionOnScreenOnly, 0,
+                                           Quartz.kCGWindowImageNominalResolution)
+    if image is None:
+        return None
+    data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image))
+    return rect, np.frombuffer(bytes(data), dtype=np.uint8).astype(np.int16)
+
+
+def patch_moved(before) -> bool:
+    """Did that part of the screen change within the next half second or so?"""
+    import numpy as np
+    import Quartz
+    rect, was = before
+    for _ in range(6):
+        time.sleep(0.1)
+        image = Quartz.CGWindowListCreateImage(rect, Quartz.kCGWindowListOptionOnScreenOnly, 0,
+                                               Quartz.kCGWindowImageNominalResolution)
+        if image is None:
+            continue
+        now = np.frombuffer(bytes(Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image))),
+                            dtype=np.uint8).astype(np.int16)
+        if now.shape != was.shape or float((np.abs(now - was) > 24).mean()) > 0.01:
+            return True
+    return False
+
+
 AT_EDGE_DIFF = [0.0]
 
 
@@ -408,7 +446,7 @@ def click_text(label: str) -> str | None:
         near = difflib.get_close_matches(want, sorted({n for _, n in names if n}), n=6, cutoff=0.5)
         return f"nothing in front shows {label!r}" + (
             f"; closest labels: {', '.join(repr(n) for n in near)}" if near else
-            "; use click X Y on what you see")
+            "; click it by its position instead (the two numbers read off the screenshot)")
     match.sort(key=lambda e: (not e.in_menu, e.frame[1], e.frame[0]))  # an open menu first
     x, y = match[0].center
     LAST_CLICK[0] = match[0].role
@@ -908,6 +946,19 @@ def with_state():
                     return ActionResult(command=cmd, ok=False, elapsed_ms=0.0, error=(
                         f"{combo} is not used here: to show a folder in Finder, `menu \"Go\" \"Downloads\"` "
                         "(the folder's name as the Go menu shows it)"))
+                if combo in ("mute", "unmute", "volumeup", "volumedown", "volume_up", "volume_down"):
+                    # The Mac's sound, by the system's own command (no key for it is posted)
+                    import subprocess
+                    script = {"mute": "set volume with output muted",
+                              "unmute": "set volume without output muted"}.get(combo) or (
+                        "set volume output volume ((output volume of (get volume settings)) "
+                        + ("+" if "up" in combo else "-") + " 12)")
+                    done = subprocess.run(["osascript", "-e", script], capture_output=True, timeout=5)
+                    ok = done.returncode == 0
+                    return ActionResult(command=cmd, ok=ok, elapsed_ms=40.0,
+                                        note="verified: the Mac's sound is " + {
+                                            "mute": "muted", "unmute": "on again"}.get(combo, "changed") if ok else "",
+                                        error=None if ok else "the volume could not be changed")
                 # Keys are pressed from here (cu.control): through the app the same shortcut
                 # had no effect in Finder, four times out of four.
                 try:
@@ -968,6 +1019,54 @@ def with_state():
                                                 elapsed_ms=(time.perf_counter() - start) * 1000.0)
                     except Exception:
                         pass  # the wheel, as written
+            if cmd.verb == "scroll":
+                # Whether the page moved is seen on the screen, not assumed: "已向下滚动页面" was
+                # said twice in the user's session over a Safari page that had not moved
+                # (the pointer lay over something that takes the wheel for itself).
+                from cu.desktop import browsers
+                start = time.perf_counter()
+                before = await asyncio.to_thread(screen_patch)
+                result = await execute(self, cmd, frame)
+                if not result.ok or before is None:
+                    return result
+                moved = await asyncio.to_thread(patch_moved, before)
+                how = ""
+                if not moved and front_app()[0] in browsers() and int(cmd.args.get("dy", 0) or 0) != 0:
+                    down = int(cmd.args.get("dy", 0)) > 0
+                    try:
+                        if abs(int(cmd.args["dy"])) >= 400:
+                            press_keys("pagedown" if down else "pageup")
+                        else:
+                            for _ in range(6):
+                                press_keys("down" if down else "up")
+                        how = " (by key: the wheel had no effect where the pointer was)"
+                        moved = await asyncio.to_thread(patch_moved, before)
+                    except Exception:
+                        pass
+                elapsed = (time.perf_counter() - start) * 1000.0
+                if moved:
+                    return ActionResult(command=cmd, ok=True, note="verified: scrolled" + how, elapsed_ms=elapsed)
+                return ActionResult(command=cmd, ok=False, elapsed_ms=elapsed, error=(
+                    "nothing on the screen moved: either it is already at its end, or X Y was not over the "
+                    "part that scrolls. Put X Y inside the list, sidebar or page to scroll (not over a video or a toolbar)"))
+            if cmd.verb == "open_url":
+                # In the browser the user has in front (Safari was in front and "go to Amazon"
+                # opened it in the default browser instead; the user had to ask again).
+                from cu.desktop import browsers
+                name = front_app()[0]
+                url = str(cmd.args.get("text", "")).strip().strip("\"'")
+                if name in browsers() and url:
+                    import subprocess
+                    if not re.match(r"^[a-z][a-z0-9+.-]*:", url, re.I):
+                        url = "https://" + url
+                    start = time.perf_counter()
+                    try:
+                        subprocess.run(["open", "-a", name, url], check=True, timeout=5)
+                        proof = await asyncio.to_thread(proven, cmd)
+                        return ActionResult(command=cmd, ok=True, note=proof,
+                                            elapsed_ms=(time.perf_counter() - start) * 1000.0)
+                    except Exception:
+                        pass  # the executor's own way
             if cmd.verb in ("open_app", "open_url", "scroll"):
                 # These either happened or did not, and the system can say which: with that
                 # on the result ("verified: ..."), the task needs no second opinion.
