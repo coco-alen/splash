@@ -22,6 +22,7 @@ microphone through its own client, `skydive-agent mic --url ws://127.0.0.1:8790/
 import argparse
 import asyncio
 import concurrent.futures
+import dataclasses
 import io
 import json
 import os
@@ -288,6 +289,31 @@ def type_in(n: int, text: str, enter: bool = False) -> str | None:
     return None
 
 
+KINDS = {"AXButton": "button", "AXLink": "link", "AXStaticText": "text", "AXImage": "image",
+         "AXTextField": "text field", "AXTextArea": "text field", "AXComboBox": "text field",
+         "AXSearchField": "text field", "AXMenuItem": "menu item", "AXMenuBarItem": "menu",
+         "AXCheckBox": "checkbox", "AXRadioButton": "tab or option", "AXPopUpButton": "pop-up",
+         "AXRow": "row", "AXCell": "cell", "AXHeading": "heading"}
+
+
+def landing(cmd, frame) -> str:
+    """What a click at the command's point lands on, read before it is made: the model aimed
+    at Google Translate's copy button three times, hit the translation's text each time,
+    and nothing told it so."""
+    x, y = coords_to_logical(cmd.args["x"], cmd.args["y"], frame=frame, coord_space=COORDS[0])
+    hit = guard.element_at(x, y)
+    if not hit:
+        return ""
+    name = (hit.get("title") or hit.get("description") or hit.get("value") or "").strip()
+    kind = KINDS.get(hit.get("role", ""))
+    if kind is None:
+        return "landed on an empty part of the " + ("page" if hit.get("role") in ("AXWebArea", "AXGroup") else "window")
+    return f"landed on {kind} {name[:50]!r}" if name else f"landed on an unnamed {kind}"
+
+
+COORDS = ["normalized"]  # the coordinate space in use (set with the runtime)
+
+
 def state_line() -> str:
     """The front app, its front window's tabs (numbered as select_tab and close_tab take
     them), its window count and the other open apps."""
@@ -382,6 +408,14 @@ def with_state():
                     problem = None
                 if problem:
                     return ActionResult(command=cmd, ok=False, error=problem, elapsed_ms=0.0)
+            if cmd.verb in ("click", "double_click", "right_click") and "x" in cmd.args:
+                note = ""
+                try:
+                    note = landing(cmd, frame)
+                except Exception:
+                    pass
+                result = await execute(self, cmd, frame)
+                return dataclasses.replace(result, note=note) if note and result.ok else result
             if cmd.verb not in ("select_tab", "close_tab", "click_text", "type_in"):
                 return await execute(self, cmd, frame)
             start = time.perf_counter()
@@ -672,6 +706,7 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
                                                           agent.jpeg_quality, main=False))
     agent.proactive_screen_watch, agent.think_frame_interval_ms = True, 220
     llm = Llm(cfg.llm, slow_llm)
+    COORDS[0] = agent.coord_space
     if not guarded:
         # cu's capture (ScreenCaptureKit, about 60 ms) where MiniSkydive's own, without its
         # app, takes 5.5 s a frame here (CGDisplayCreateImage). The app sends its own frames.

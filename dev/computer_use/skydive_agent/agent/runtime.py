@@ -1712,7 +1712,7 @@ class SkyDiveRuntime:
                     # Keep running in the ultra-fast no-CoT closed loop until Fast finishes, loops, or hits burst cap!
                     pending_fast_frame = post_frame
                     summary = "; ".join(
-                        f"{r.command.raw} -> {'OK' if r.ok else f'ERR({r.error})'}" for r in step_results
+                        f"{r.command.raw} -> {'OK' if r.ok else f'ERR({r.error})'}" + (f" [{r.note}]" if r.note else "") for r in step_results
                     )
                     if marker_pt is not None:
                         summary += f" (red crosshair marks exact landing point {marker_pt[0]}, {marker_pt[1]})"

@@ -65,7 +65,7 @@ class PostActionReflector:
         frame_warning: str = "",
     ) -> ReflectionReport:
         executed = "\n".join(
-            f"- [{format_ts(r.finished_at)}] {r.command.raw} -> {'ok' if r.ok else 'error: ' + (r.error or 'unknown')}"
+            f"- [{format_ts(r.finished_at)}] {r.command.raw} -> {'ok' if r.ok else 'error: ' + (r.error or 'unknown')}" + (f" [{r.note}]" if r.note else "")
             for r in action_results
         ) or "- (no commands executed)"
 

@@ -57,6 +57,7 @@ class ActionResult:
     elapsed_ms: float = 0.0
     simulated: bool = False
     finished_at: float = field(default_factory=time.time)
+    note: str = ""  # what the action met (a click: the element it landed on), told to the model
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -65,6 +66,7 @@ class ActionResult:
             "args": self.command.args,
             "ok": self.ok,
             "error": self.error,
+            "note": self.note,
             "elapsed_ms": round(self.elapsed_ms, 2),
             "simulated": self.simulated,
             "ts": format_ts(self.finished_at),
