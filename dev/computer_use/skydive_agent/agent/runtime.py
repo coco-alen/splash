@@ -695,6 +695,32 @@ class SkyDiveRuntime:
         return bool(_re.search(pattern, goal, _re.IGNORECASE))
 
     @staticmethod
+    def _names(goal: str, verb: str, target: str) -> bool:
+        """Does the request name what was opened? An app by its name or one of its aliases, a
+        site by the word in its address or its usual Chinese name. ("我们去维基百科" was once
+        answered by opening Safari, confirmed by the system as "Safari is in front", and
+        reported done.)"""
+        import re as _re
+        from ..actions.executor import APP_ALIASES
+        said = goal.lower()
+        target = target.strip().strip("\"'")
+        if verb == "open_app":
+            names = {target.lower()} | {k.lower() for k, v in APP_ALIASES.items() if v.lower() == target.lower()}
+            names |= {w for w in target.lower().split() if len(w) > 3}
+            if target.lower() in ("microsoft edge", "safari", "google chrome", "browser"):
+                names |= {"浏览器", "browser", "edge", "safari", "chrome"} if target.lower() == "browser" else {"浏览器", "browser"}
+            return any(n and n in said for n in names)
+        host = _re.sub(r"^[a-z]+://", "", target.lower()).split("/")[0].removeprefix("www.")
+        words = {w for w in host.split(".") if len(w) > 2 and w not in ("com", "org", "net", "www", "zh", "en")}
+        chinese = {"google": "谷歌", "wikipedia": "维基", "amazon": "亚马逊", "baidu": "百度", "zhihu": "知乎",
+                   "youtube": "油管", "bilibili": "哔哩|b站", "twitter": "推特", "facebook": "脸书", "bing": "必应",
+                   "taobao": "淘宝", "jd": "京东", "github": "github", "weibo": "微博", "douban": "豆瓣", "x": "推特"}
+        for word in words:
+            if word in said or any(alias and _re.search(alias, said) for alias in chinese.get(word, "").split("|") if alias):
+                return True
+        return False
+
+    @staticmethod
     def _commands(goal: str) -> bool:
         """Plain words of command to the assistant: a verb of its trade at the start."""
         import re as _re
@@ -985,6 +1011,7 @@ class SkyDiveRuntime:
             # (what the system confirmed of it is the request's proof when the request turns
             # out to be just this: "open Calculator" then needs no verifier)
             self._early_done = (time.monotonic(), instant_cmd.verb, res.note if res.ok else "")
+            self._early_target = str(instant_cmd.args.get("text", ""))
             print(f"[EARLY INSTANT] {res.elapsed_ms:.1f}ms -> {instant_cmd.raw}", flush=True)
             return {"status": "early_acted", "partial": text, "instant": True, "actions": [res.to_dict()]}
 
@@ -2218,6 +2245,13 @@ class SkyDiveRuntime:
                     and all(r.ok for r in burst_action_results)
                 )
                 trivial = trivial and not self._asks(goal)  # (an answer is checked: it must be on the screen)
+                if trivial and len(task_gui_verbs) == 1 and task_gui_verbs[0] in ("open_app", "open_url"):
+                    opened = next((r for r in reversed(burst_action_results)
+                                   if r.command.verb == task_gui_verbs[0]), None)
+                    target = str(opened.command.args.get("text", "")) if opened is not None else str(
+                        (getattr(self, "_early_target", "") or ""))
+                    if target and not self._names(goal, task_gui_verbs[0], target):
+                        trivial = False  # (opened, but is it what was asked for? the verifier says)
                 needs_reflect = (
                     self.cfg.agent.reflect_mode.lower() == "always"
                     or (any_gui_executed_in_task and not trivial)
