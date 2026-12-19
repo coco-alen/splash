@@ -923,8 +923,11 @@ def with_state():
                                     # in Window, File has "Close Window")
                                     want = str(label).strip().lower()
                                     here = str(cmd.args["path"][depth - 1])
-                                    found = [f'menu "{m}" "{entry}"' for m in menu_bar() if m != here
-                                             for entry in menu_items(m) if want and want in entry.lower()][:3]
+                                    found = sorted(
+                                        ((m, entry) for m in menu_bar() if m != here
+                                         for entry in menu_items(m) if want and want in entry.lower()),
+                                        key=lambda pair: len(pair[1]))[:2]  # (the plainest names first)
+                                    found = [f'menu "{m}" "{entry}"' for m, entry in found]
                                     error = f"the {here} menu has no {str(label)!r}. "
                                     if found:
                                         error += "Did you mean: " + " or ".join(found) + "? "
