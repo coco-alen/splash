@@ -742,8 +742,9 @@ class SkyDiveRuntime:
         text = _re.sub(r"^[\s，,。呃嗯啊哦那好吧的OKok]+", "", goal.strip())
         return bool(_re.search(
             r"打开|关掉|关闭|切换|切回|回到|搜索|搜一下|滚动|往下滑|往上滑|往下滚|往上滚|新建|新开|最小化|最大化|退出|"
-            r"点击|点一下|我们去|播放|暂停|静音|"
-            r"\b(?:open|close|switch to|search|scroll|go to|quit|click|minimi[sz]e|play|pause|mute)\b",
+            r"点击|点一下|我们去|播放|暂停|静音|帮我|请你|麻烦你|给我|能不能|可以帮|看看|看一下|找一下|查一下|翻译|总结|"
+            r"解释|读一下|算一下|截图|复制|粘贴|保存|下载|发送|新开|设置|调大|调小|"
+            r"\b(?:open|close|switch to|search|scroll|go to|quit|click|minimi[sz]e|play|pause|mute|help me|please|can you|could you|find|translate|summari[sz]e|explain|read|show me|tell me|take a|copy|paste|save|download|write|set|turn)\b",
             text[:16], _re.IGNORECASE))
 
     @staticmethod

@@ -1006,8 +1006,15 @@ class SkydiveAppSession:
                         print(f"[VOICE] not for the assistant, the task goes on: {transcript!r}", flush=True)
                         self.runtime.set_soft_pause(False)
                         return
-                    if self.runtime.room_busy() and not self.runtime._commands(transcript) and not self._ptt_held():
-                        # a conversation is going on in the room: only plain commands are taken up
+                    held = self._ptt_held()
+                    commands = self.runtime._commands(transcript)
+                    asks = self.runtime._asks(transcript)
+                    if not held and not commands and (self.runtime.room_busy() or not asks):
+                        # Taken up: words of command, and questions while no conversation is going
+                        # on in the room. Not taken up: plain statements (the assistant does not
+                        # join a conversation: put to the models, they were answered, the fast
+                        # one handing them to the other when its own reply was withheld), and
+                        # everything but commands while people are talking to each other.
                         print(f"[VOICE] room talk, not taken up: {transcript!r}", flush=True)
                         self.runtime.note_room_talk()
                         self._last_final = (transcript, self._speech_ended_at)
