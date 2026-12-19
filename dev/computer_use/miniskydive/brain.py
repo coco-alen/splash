@@ -69,9 +69,56 @@ Understanding the request (both modes):
 - Each turn ends with a `State:` line read from the system, not from the picture: the app in front, the tabs of its front window left to right with the current one marked, how many windows it has, the other open apps. Trust it for which tabs and windows exist, and compare it with the State of earlier turns to see what your actions changed.
 - Do what was asked and no more. Stay in the app, window and tab in use. Never quit an app, close or reload other tabs or windows, or move to another app unless the request says so.
 - "The previous / last / other one" (page, tab, window, document, file) is the one that was in use BEFORE the current one, as the turns above show: never the current one. `hotkey cmd+w` closes the CURRENT tab or window, so it is wrong for "the previous one": click the close button on that tab itself (in a tab bar it appears when the pointer is over the tab: `move` there first), or switch to it, close it, and return to where the user was.
+- Tabs have two commands of their own here, for any app with a tab bar (browsers, Finder, editors): `select_tab N` and `close_tab N`, where N is the tab's number in the State line. Always use them instead of clicking in a tab bar or pressing cmd+w: `close_tab N` closes exactly that tab and leaves the user on the tab they were on.
 - `open_url` already opens its page in a new tab: do not press cmd+t before it (that leaves a blank tab behind).
 - In LOW_THINK_REFLECT, check the State line: the task is complete only if the thing the user named changed, and nothing else did. If the wrong tab, window or file was closed or changed, the task is NOT complete: plan to restore it (cmd+shift+t reopens a closed browser tab) and then do what was asked.
 """
+
+
+def front_tabs():
+    """The tab buttons of the front window, left to right: [(element, title, current)]."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr
+    _, pid = guard.frontmost()
+    window = _attr(AX.AXUIElementCreateApplication(pid), "AXFocusedWindow")
+    tabs, queue, seen = [], [(window, 0)] if window is not None else [], 0
+    while queue and seen < 400:
+        element, depth = queue.pop(0)
+        seen += 1
+        role = _attr(element, "AXRole")
+        if role == "AXRadioButton" and _attr(element, "AXSubrole") == "AXTabButton":
+            tabs.append((element, str(_attr(element, "AXTitle") or ""),
+                         bool(_attr(element, "AXValue"))))
+        elif role != "AXWebArea" and depth < 9:
+            queue.extend((c, depth + 1) for c in _attr(element, "AXChildren") or [])
+    return tabs
+
+
+def tab_command(verb: str, n: int) -> str | None:
+    """select_tab N / close_tab N on the front window, through Accessibility: the tab is
+    chosen by its place in the State line, not by a click on a small target (closing a tab
+    by pixels took Kimi a dozen clicks in Finder, and sometimes the wrong tab). Closing a
+    tab that is not the current one returns to the current one. Returns an error or None."""
+    import ApplicationServices as AX
+
+    from cu import control
+    tabs = front_tabs()
+    if not 1 <= n <= len(tabs):
+        return f"there is no tab {n}: the front window has {len(tabs)} tab(s)"
+    current = next((i for i, t in enumerate(tabs, 1) if t[2]), n)
+    if verb == "select_tab" or n != current:
+        AX.AXUIElementPerformAction(tabs[n - 1][0], "AXPress")
+        time.sleep(0.25)
+    if verb == "close_tab":
+        control.key("cmd+w")
+        time.sleep(0.3)
+        back = current if current < n else current - 1
+        tabs = front_tabs()
+        if n != current and 1 <= back <= len(tabs):
+            AX.AXUIElementPerformAction(tabs[back - 1][0], "AXPress")
+            time.sleep(0.15)
+    return None
 
 
 def state_line() -> str:
@@ -118,6 +165,34 @@ def with_state():
             else:
                 out.append(cmd)
         return out
+    # select_tab N / close_tab N: parsed here, and done here whichever executor is in use
+    # (MiniSkydive's own, or the app session's).
+    consume = LineActionParser._consume_line
+
+    def consume_line(self, line):
+        tab = re.match(r"\s*(select_tab|close_tab)\s+(\d+)\s*$", line)
+        if tab:
+            return [ActionCommand(verb=tab.group(1), args={"n": int(tab.group(2))},
+                                  raw=line.strip())]
+        return consume(self, line)
+    LineActionParser._consume_line = consume_line
+
+    def tabbed(execute):
+        async def run(self, cmd, frame):
+            if cmd.verb not in ("select_tab", "close_tab"):
+                return await execute(self, cmd, frame)
+            start = time.perf_counter()
+            try:
+                error = tab_command(cmd.verb, int(cmd.args["n"]))
+            except Exception as problem:
+                error = str(problem)
+            return ActionResult(command=cmd, ok=error is None, error=error,
+                                elapsed_ms=(time.perf_counter() - start) * 1000)
+        return run
+    from skydive_agent.api.skydive_session import _SkydiveWireExecutor
+    MacOSExecutor.execute = tabbed(MacOSExecutor.execute)
+    _SkydiveWireExecutor.execute = tabbed(_SkydiveWireExecutor.execute)
+
     feed, flush = LineActionParser.feed, LineActionParser.flush
     LineActionParser.feed = lambda self, delta: split(feed(self, delta))
     LineActionParser.flush = lambda self: split(flush(self))
