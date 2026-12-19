@@ -209,6 +209,43 @@ From the user's 04:30 session with `cu live`: the model wrote its commands with 
 breaks between them for 40 s (cause not found; a normal and a thinking turn both keep
 them in a replay), each refused and written again. Such lines are now split.
 
+## Push-to-talk, a hosted executor, apps opened at once (2026-12-18, evening)
+
+The day's earlier changes (the `heard` line, ASR 1.7B with context, `--executor` with a
+local brief) were reverted at the user's word: the result was unusable. What replaced them:
+
+- **Push-to-talk is the default.** The right Option key (`--talk-key`) is held while
+  speaking; the sentence is final 0.03 s after the key is let go (a quarter second of tail
+  at most), nothing is stitched and nothing is started on a pause. `--open-mic` is the old
+  hands-free mode.
+- **DeepSeek Fast on Inco carries out the requests** (`--executor`, default
+  `deepseek-v4.1-flash:fast`, thinking off; `--local` or no key: the local model). It gets
+  the conversation and the same line grammar and guard, and screenshots in which only the
+  front app's windows show; mail, messages, notes, photos and password apps never, nor the
+  user's own (not InPrivate) Edge windows. With one of those apps in front the local model
+  acts. No local brief in between: it put its own mistakes in ("open the brother app").
+- **A request that begins by opening an app opens it with no model**
+  (`desktop.spoken_open`, `find_app`): "Can open my edge", "Open text edit and type...",
+  "打开计算器". In the 19:34 session "open my Edge" waited 6 s before its first line three
+  times (SGLive's page was connected to the same local server then; `setup_parts` now
+  records where such a wait goes) and the user's next words cancelled it each time. Now:
+  Edge's InPrivate window in 0.2-1.0 s, Calculator 0.3-0.8 s; the rest of the sentence
+  goes to the model with the app already in front.
+- **Every app but the NEVER list is the default** (`--few-apps` for the short list).
+- **Open microphone, three filters**: one sentence at the start gives the user's level at
+  this microphone; an utterance under 30% of it is dropped untranscribed, and does not
+  pause a running task; what passes and is plainly not a request gets `done "not for me"`
+  from the model and is dropped without a word.
+
+`cu voicetest` (key held in software): Calculator 1,813 in 5 s, the shopping list in 5 s,
+"No, put apples instead of milk" redone in 5 s. `cu voicetest --open-mic`: the voice at
+15% of the calibrated level never reached the recogniser; "I told him the meeting moved to
+Friday" and "I think she is flying back on Tuesday" at full level were answered "not for
+me" in about a second; "Open my Edge" and the Calculator request ran. Not covered: a real
+microphone and a real hand on the key; a side remark that sounds like a request ("open
+the window") will still be taken as one. DeepSeek at times answers the arithmetic itself
+and leaves Calculator untouched.
+
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 
 Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for

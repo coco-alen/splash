@@ -602,6 +602,10 @@ class Ears:
                 continue
 
             start_level = max(self.floor * 4.0, 200.0)  # 12 dB over the room
+            if self.near:  # and not far under the user's own voice
+                start_level = max(start_level, 0.4 * self.far * self.near)
+            mine = not self.calibrating.is_set() and \
+                (not self.near or peak >= self.far * self.near)  # words worth passing on
             if not speech:
                 if level <= start_level:
                     self.floor = 0.95 * self.floor + 0.05 * level
@@ -637,7 +641,7 @@ class Ears:
             # The words so far, every 0.7 s of speech, one transcription at a time.
             if running is not None and not running[0].is_alive():
                 text = running[1].get("text", "")
-                if text and not quiet_run:
+                if text and not quiet_run and mine:
                     self.partial(text)
                 running = None
             if quiet_run == 0 and running is None and len(speech) - partial_at >= 23 and \
@@ -657,7 +661,7 @@ class Ears:
             if guess is not None and not offered and not guess[0].is_alive():
                 offered = True
                 text = guess[1].get("text", "")
-                if text and not lead_in and not LEAD_IN.match(text.strip()):
+                if text and mine and not lead_in and not LEAD_IN.match(text.strip()):
                     self.maybe(text)  # 20-100 ms after the pause began
             if quiet_run >= self.end_blocks or len(speech) > 20 * RATE // BLOCK:  # 20 s at most
                 finish(quiet_run * BLOCK / RATE)

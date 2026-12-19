@@ -75,7 +75,7 @@ TALK_KEYS = {"right-option": 61, "right-command": 54, "right-shift": 60, "fn": 6
 FILLER_WORDS = {"uh", "um", "er", "erm", "ah", "oh", "eh", "huh", "mm", "mhm", "hmm", "hm",
                 "ok", "okay", "yeah", "yep", "yes", "right", "sure", "alright", "all", "so",
                 "well", "good", "nice", "cool", "great", "thanks", "thank", "you", "i", "see",
-                "got", "it", "ha", "haha"}
+                "got", "it", "ha", "haha", "aha", "uhhuh", "mhmm", "mmhmm"}
 FILLER_CHARS = "嗯啊哦噢呃额好的行对是哈哼呀吧嘛啦哎唉喔谢明白知道了可以"
 # Stopping early is the safe direction: whole-utterance stop words (repeats too), or a clear
 # phrase anywhere in what was said (after SGLive's STOP_WORDS).
@@ -90,7 +90,8 @@ CORRECTION = re.compile(r"^\W*(no\b|nope\b|not\b|wait\b|actually\b|i mean\b|i sa
 
 
 def is_filler(text: str) -> bool:
-    words = re.sub(r"[^\w\s]", " ", text.lower()).split()
+    words = re.sub(r"[^\w\s]", " ", text.lower().replace("uh-huh", "uhhuh")
+                   .replace("uh huh", "uhhuh")).split()
     if not words:
         return True
     latin = [w for w in words if w.isascii()]
@@ -193,7 +194,8 @@ class Live:
         text = " ".join(text.split())
         spec, self.spec = self.spec, None
         now = time.monotonic()
-        if timing and text and not is_filler(text):
+        if timing and text and not is_filler(text) and self.open_mic:
+            # (push-to-talk: the key frames a whole sentence, nothing is stitched)
             # A sentence said with pauses arrives in pieces ("...a shopping list." "Milk."
             # "Eggs." "And bread."): words begun within 1.5 s of the last piece's end go on
             # with it, and the task starts again on the whole sentence.
@@ -626,7 +628,9 @@ def main(argv=None):
         live.open_mic = args.open_mic
         key_name = args.talk_key.replace("-", " ")
         ears = Ears(args.asr_port, heard, started=speaking, ended=ended, mouth=mouth,
-                    language=args.language, partial=partial, maybe=live.maybe,
+                    language=args.language, partial=partial,
+                    # a start on half a sentence is a wasted call to a hosted model
+                    maybe=live.maybe if live.executor is None else None,
                     talk_key=None if args.open_mic else TALK_KEYS[args.talk_key]).start()
         if args.open_mic and not args.no_calibration:
             print("Calibrating: say one sentence in your normal voice, such as "
