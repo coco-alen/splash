@@ -136,6 +136,9 @@ class SkyDiveRuntime:
         self.last_action_finished_at: float = 0.0
         self._pending_partial_text: str | None = None
         self._early_instant_history: set[str] = set()
+        self._in_flight = None
+        self._step_actions: list = []
+        self._carried: list = []
         self._last_visual_seq_seen: int = -1
         self._live_stream_notes: list[str] = []
         self._live_stream_frames: list[ScreenFrame] = []
@@ -807,14 +810,45 @@ class SkyDiveRuntime:
         else:
             self._resume_event.set()
 
+    async def _execute_tracked(self, cmd: ActionCommand, frame: Any) -> ActionResult:
+        """An action, carried through even if the task is stopped while it runs, and
+        remembered until its step is in the history. A request joined with the sentence
+        before it restarts the task: `menu "File" "New Tab"`, under way at that moment, was
+        carried out, lost with the cancelled step, and then done again by the restart
+        (two new tabs)."""
+        future = asyncio.ensure_future(self.executor.execute(cmd, frame))
+        self._in_flight = future
+        entry: list[Any] = [cmd, None]
+        self._step_actions.append(entry)
+
+        def finished(done: "asyncio.Future[ActionResult]") -> None:
+            if not done.cancelled() and done.exception() is None:
+                entry[1] = done.result()
+        future.add_done_callback(finished)
+        return await asyncio.shield(future)
+
     async def stop_current(self, reason: str = "user_stop") -> None:
         self._cancel_event.set()
         self._resume_event.set()  # unblock any paused worker so cancellation finishes immediately
         task = self._active_task
         if task is not None and not task.done():
             self._state = "stopping"
+            flying = getattr(self, "_in_flight", None)
+            if flying is not None and not flying.done():
+                # (an action under way is let finish: half of a menu command is worse than all)
+                await asyncio.wait({flying}, timeout=4.0)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+            if reason == "superseded_by_new_input":
+                # what the stopped step had already done on the screen, for the task that
+                # takes over (its step never reached the history)
+                self._carried = [
+                    f"{c.raw} -> OK" + (f" [{res.note}]" if res.note else "")
+                    for c, res in getattr(self, "_step_actions", [])
+                    if res is not None and res.ok and not res.simulated
+                    and c.verb not in ("say", "done", "noop", "escalate", "wait")
+                ]
+            self._step_actions = []
         self._active_task = None
         self._current_goal = None
         self._state = "idle"
@@ -1244,6 +1278,10 @@ class SkyDiveRuntime:
                 self._latest_frame = self._seen_frame
         if not frame_seen:
             spec = None  # the screen moved on: what was worked out was for another screen
+        carried = list(getattr(self, "_carried", []) or [])
+        self._carried = []
+        if carried:
+            spec = None  # (worked out without knowing what had already been done)
 
         step = 0
         said_in_task = False
@@ -1491,6 +1529,13 @@ class SkyDiveRuntime:
                     self._last_visual_seq_seen = latest_attached.seq
                     self._seen_frame = latest_attached
                 post_action_stale_note = ""
+                self._step_actions = []  # (the step before is in the history by now)
+                if step == 1 and carried:
+                    fast_user_text += (
+                        "\nAlready carried out a moment ago, while the first part of this same request was being "
+                        "handled (it took effect; do NOT do it again, go on from there): " + "; ".join(carried)
+                    )
+                    carried = []
                 evicted_fast = self.memory.append_user(
                     fast_user_text,
                     frame=attach_frame,
@@ -1619,7 +1664,7 @@ class SkyDiveRuntime:
                                 elapsed_ms=(time.perf_counter() - t_w0) * 1000.0,
                             )
                         else:
-                            res = await self.executor.execute(cmd, self._latest_frame)
+                            res = await self._execute_tracked(cmd, self._latest_frame)
                         step_results.append(res)
                         await self._emit("action.result", step=step, **res.to_dict())
                         if cmd.verb == "say" and str(cmd.args.get("text", "")).strip():
