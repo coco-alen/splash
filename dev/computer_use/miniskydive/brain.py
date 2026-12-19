@@ -314,6 +314,32 @@ def landing(cmd, frame) -> str:
 COORDS = ["normalized"]  # the coordinate space in use (set with the runtime)
 
 
+def searched(text: str) -> str:
+    """After `type_in ... enter`: the front window's title or address now carries the words
+    (a search's results page does, within a second or two)."""
+    import urllib.parse
+
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr
+    words = text.strip().lower()
+    if len(words) < 2:
+        return ""
+    forms = {words, urllib.parse.quote(words).lower(), urllib.parse.quote_plus(words).lower()}
+    for _ in range(25):
+        for info in guard.onscreen_windows():
+            b = info["kCGWindowBounds"]
+            name = str(info.get("kCGWindowOwnerName", ""))
+            if info.get("kCGWindowLayer", 0) == 0 and b["Width"] > 200 and b["Height"] > 150 and name != OWN:
+                window = _attr(AX.AXUIElementCreateApplication(int(info["kCGWindowOwnerPID"])), "AXFocusedWindow")
+                title = str(_attr(window, "AXTitle") or "").lower() if window is not None else ""
+                if any(f in title for f in forms):
+                    return f"verified: {name} now shows {text.strip()!r} in the page's title"
+                break
+        time.sleep(0.1)
+    return ""
+
+
 def proven(cmd) -> str:
     """Whether an open or a scroll took effect, asked of the system (not of a screenshot):
     the app named is in front; the browser's address shows the site."""
@@ -488,13 +514,28 @@ def with_state():
                 return await execute(self, cmd, frame)
             start = time.perf_counter()
             try:
+                note = ""
                 if cmd.verb == "click_text":
                     error = click_text(str(cmd.args.get("text", "")))
                 elif cmd.verb == "type_in":
                     error = type_in(int(cmd.args["n"]), str(cmd.args.get("text", "")),
                                     bool(cmd.args.get("enter")))
+                    if error is None and cmd.args.get("enter"):
+                        note = await asyncio.to_thread(searched, str(cmd.args.get("text", "")))
                 else:
-                    error = tab_command(cmd.verb, int(cmd.args["n"]))
+                    before = front_tabs()
+                    n = int(cmd.args["n"])
+                    error = tab_command(cmd.verb, n)
+                    if error is None and cmd.verb == "close_tab" and 1 <= n <= len(before):
+                        after = front_tabs()
+                        if len(after) == len(before) - 1 or (len(before) == 1 and not after):
+                            # (only "close this one" is settled by it: which tab was meant
+                            # by "the previous one" is still a judgment)
+                            kind = "verified-current" if before[n - 1][2] else "closed"
+                            note = f"{kind}: the tab {before[n - 1][1][:40]!r} is closed"
+                if error is None and note:
+                    return ActionResult(command=cmd, ok=True, note=note,
+                                        elapsed_ms=(time.perf_counter() - start) * 1000)
             except Exception as problem:
                 error = str(problem)
             return ActionResult(command=cmd, ok=error is None, error=error,

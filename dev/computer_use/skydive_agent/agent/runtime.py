@@ -635,6 +635,13 @@ class SkyDiveRuntime:
         return not _re.search(r"[,，;；、]|\b(and|then|after|also|plus)\b|然后|并且|并|再|接着|之后|同时|还有|顺便", text, _re.IGNORECASE)
 
     @staticmethod
+    def _this_one(goal: str) -> bool:
+        """The request names the thing in front ("this page", "当前标签页"), not another one."""
+        import re as _re
+        return bool(_re.search(r"\b(this|current)\b|这个|这一|这页|当前|此", goal, _re.IGNORECASE)) and not _re.search(
+            r"previous|last|other|上一|前一|另|其他|别的|所有|all\b", goal, _re.IGNORECASE)
+
+    @staticmethod
     def _spoken(text: str) -> str:
         """A transcript reduced to its words: what was heard at the pause and at the end of
         the sentence differ in punctuation at most."""
@@ -1644,7 +1651,11 @@ class SkyDiveRuntime:
                     r.command.verb for r in step_results
                     if r.command.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS)
                 )
-                task_proof.extend(r.note for r in step_results if r.note.startswith("verified:"))
+                task_proof.extend(
+                    r.note for r in step_results
+                    if r.note.startswith("verified:")
+                    or (r.note.startswith("verified-current:") and self._this_one(goal))
+                )
                 if had_gui_action and not is_pure_wait and self.cfg.agent.post_action_settle_ms > 0 and not self.cfg.agent.dry_run:
                     await asyncio.sleep(self.cfg.agent.post_action_settle_ms / 1000.0)
 
@@ -1707,7 +1718,11 @@ class SkyDiveRuntime:
                 straight_to_verifier = (
                     self.cfg.agent.reflect_mode.lower() == "auto"
                     and not fast_emitted_done and had_gui_action
-                    and not any(r.note.startswith("verified:") for r in step_results)
+                    and not any(
+                        r.note.startswith("verified:")
+                        or (r.note.startswith("verified-current:") and self._this_one(goal))
+                        for r in step_results
+                    )
                     # the task's first action, whichever step it came in
                     and len(task_gui_verbs) == sum(
                         1 for r in step_results
