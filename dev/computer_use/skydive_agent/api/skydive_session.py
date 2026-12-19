@@ -1093,7 +1093,8 @@ class SkydiveAppSession:
                         print(f"[VAD] speech_end duration={ev.duration_ms:.0f}ms bytes={len(ev.pcm)}", flush=True)
                         await self.emit("live.activity", who="user", active=False)
                         self._speech_ended_at = time.monotonic()
-                        heard = self.voice.hear(ev.pcm)
+                        # (test speech played in is not the user: it neither calibrates nor shifts the level)
+                        heard = "ok" if self._injecting or injected else self.voice.hear(ev.pcm)
                         if heard == "calibrated":
                             print(f"[VOICE] calibrated: level {self.voice.near:.0f}", flush=True)
                             self.runtime.set_soft_pause(False)
