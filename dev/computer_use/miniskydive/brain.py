@@ -471,6 +471,9 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
         # 6/24 in pixels, on Finder); a 1024-wide frame costs it 0.6 s where 1280 costs 0.9.
         agent.coord_space, agent.reflect_mode, agent.watch_max_edge = "normalized", "auto", 1024
         agent.post_action_settle_ms = 60  # then until the screen is still (direct_frame)
+        # The local model either gets there in a few steps or flounders (Finder's dialogs):
+        # after five without `done` the planner takes over with exact commands.
+        agent.fast_burst_max_steps = 5
         from cu import capture
         capture.EXCLUDE.add("ai.inco.splash-skydive")  # its own bar is not what the user works on
         SkyDiveRuntime.direct_frame = staticmethod(frames(False, agent.watch_max_edge,
@@ -514,6 +517,8 @@ def main(argv=None) -> int:
     parser.add_argument("--stock", action="store_true", help="without the State line, the "
                         "tab and label commands, normalized coordinates and settled "
                         "screenshots (the prompt in skydive_agent is ours either way)")
+    parser.add_argument("--slow", default="auto", help="the verifier and planner's model "
+                        "(default: Kimi if there is an Inco key, else --fast's)")
     parser.add_argument("--guarded", action="store_true", help="cu's guard in front of each "
                         "action, masked screenshots for a hosted model, and no shell tool "
                         "(default: MiniSkydive as it ships)")
