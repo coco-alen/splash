@@ -192,7 +192,7 @@ public final class BrainLauncher {
             proc.currentDirectoryURL = URL(fileURLWithPath: plan.workingDirectory)
             if plan.configPath.hasSuffix("brain.py") {
                 // Splash Skydive's brain: MiniSkydive's runtime on Splash and Inco endpoints
-                proc.arguments = ["-B", "-m", "miniskydive.brain", "serve", "--port", String(port)]
+                proc.arguments = ["-B", "-m", "miniskydive.brain", "serve", "--port", String(port), "--exit-with-parent"]
             } else {
                 proc.arguments = [
                     "-B", "-m", "skydive_agent.cli", "serve",

@@ -362,6 +362,9 @@ def main(argv=None) -> int:
                         "action, masked screenshots for a hosted model, and no shell tool "
                         "(default: MiniSkydive as it ships)")
     parser.add_argument("--asr", choices=["omni", "sensevoice"], default="omni")
+    parser.add_argument("--exit-with-parent", action="store_true", help="serve: stop when the "
+                        "process that started this one (the app) is gone; a brain left "
+                        "behind kept capturing the screen and slowed every other capture")
     parser.add_argument("--memory", default="desktop", help="the name of the history kept on "
                         "disk and restored at the start (a new name starts with none)")
     args = parser.parse_args(argv)
@@ -379,6 +382,14 @@ def main(argv=None) -> int:
 
         async def serve():
             LOOP[0] = asyncio.get_running_loop()
+            if args.exit_with_parent:
+                parent = os.getppid()
+
+                async def watch():
+                    while os.getppid() == parent:
+                        await asyncio.sleep(2)
+                    server.should_exit = True
+                asyncio.create_task(watch())
             await server.serve()
         asyncio.run(serve())
         return 0
