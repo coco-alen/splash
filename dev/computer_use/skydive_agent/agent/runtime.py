@@ -51,6 +51,7 @@ _FAST_OUTPUT = (
     "of screen overlay lines followed by done, or reply with `say \"...\"` + `done`. "
     "To click anything that shows text or has a name (a button, link, tab, sidebar or menu item, a field by its placeholder), "
     "use `click_text \"that text\"`: it lands exactly, where `click X Y` often misses; keep `click X Y` for bare icons and empty areas. "
+    "To write into a search box or a form field use `type_in N \"text\"` with the field's number from the State line (then `press enter`), not a click and `type`. "
     "No thinking or prose."
 )
 

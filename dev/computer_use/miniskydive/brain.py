@@ -195,6 +195,61 @@ def type_target() -> str | None:
                              "Click the field first, then type."))
 
 
+_WEB_AX: set[int] = set()
+
+
+def front_fields(limit_s: float = 0.12):
+    """The text fields of the front window, the page's own first (top to bottom), then the
+    app's (an address bar): [(element, name, focused, (x, y))]. A bounded walk (0.12 s):
+    fields sit near the top of the tree, and a long article is not read to its end."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr, _frame
+    from cu.desktop import screen_points
+    _, pid = guard.frontmost()
+    app = AX.AXUIElementCreateApplication(pid)
+    if pid not in _WEB_AX:  # browsers show a page's elements only once asked (Chromium, Electron)
+        _WEB_AX.add(pid)
+        AX.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", True)
+        AX.AXUIElementSetAttributeValue(app, "AXManualAccessibility", True)
+    window, focus = _attr(app, "AXFocusedWindow"), _attr(app, "AXFocusedUIElement")
+    width, height = screen_points()
+    found, queue, end = [], [(window, 0, False)] if window is not None else [], time.monotonic() + limit_s
+    while queue and len(found) < 8 and time.monotonic() < end:
+        element, depth, web = queue.pop(0)
+        role = _attr(element, "AXRole")
+        if role in TEXT_ROLES:
+            box = _frame(element)
+            if box and box[2] > 20 and box[3] > 8 and 0 <= box[0] < width and 0 <= box[1] < height:
+                name = str(_attr(element, "AXTitle") or _attr(element, "AXDescription")
+                           or _attr(element, "AXPlaceholderValue") or "")[:40]
+                place = (round(box[0] + box[2] / 2), round(box[1] + box[3] / 2))
+                if all(f[3] != place for f in found):  # (Edge lists its own fields twice)
+                    found.append((element, name or "unnamed", element == focus, place, web))
+            continue
+        if depth < 45:
+            inside = web or role == "AXWebArea"
+            queue.extend((c, depth + 1, inside) for c in _attr(element, "AXChildren") or [])
+    found.sort(key=lambda f: (not f[4], f[3][1], f[3][0]))
+    return [f[:4] for f in found]
+
+
+def type_in(n: int, text: str) -> str | None:
+    """type_in N "text": click text field N of the State line, then type. The local model
+    aims a click at a search box badly (Google's: it hit the logo, twice), and a missed
+    click leaves the text nowhere; the field's own place is known exactly."""
+    from cu import control
+    fields = front_fields(0.3)
+    if not 1 <= n <= len(fields):
+        return f"there is no text field {n}: " + (
+            "; ".join(f"{i} {f[1]!r}" for i, f in enumerate(fields, 1)) or "none is in view")
+    control.click(*fields[n - 1][3])
+    time.sleep(0.15)
+    control.key("cmd+a", strict=False)  # what the field held is replaced
+    control.type_text(text)
+    return None
+
+
 def state_line() -> str:
     """The front app, its front window's tabs (numbered as select_tab and close_tab take
     them), its window count and the other open apps."""
@@ -210,7 +265,13 @@ def state_line() -> str:
                               for i, t in enumerate(tabs, 1))
             listed = (f" Its front window has {len(tabs)} tabs, left to right: {shown}. "
                       "To switch to or close a tab: `select_tab N` / `close_tab N`.")
-        return f"State: {name} is in front.{listed}{rest.lstrip('.')}".rstrip() + \
+        fields = front_fields()
+        typed = ""
+        if fields:
+            typed = (" Text fields: " + "; ".join(
+                f"{i} {f[1]!r}" + (" (has the keyboard)" if f[2] else "")
+                for i, f in enumerate(fields, 1)) + ". To write into one: `type_in N \"text\"`.")
+        return f"State: {name} is in front.{listed}{typed}{rest.lstrip('.')}".rstrip() + \
             ("" if rest.endswith(".") or not rest else ".")
     except Exception:
         return ""
@@ -255,6 +316,10 @@ def with_state():
         if label:  # (`click "label"` with no coordinates is the same thing)
             return [ActionCommand(verb="click_text", args={"text": label.group(1)},
                                   raw=f'click_text "{label.group(1)}"')]
+        field = re.match(r"type_in\s+\"?(\d+)\"?\s+[\"“'](.*)[\"”']\s*$", line, re.S)
+        if field:
+            return [ActionCommand(verb="type_in", args={"n": int(field.group(1)),
+                                                        "text": field.group(2)}, raw=line)]
         tab = re.match(r"(select_tab|close_tab)\s+\"?(\d+)\"?\s*\.?$", line)
         if tab:
             return [ActionCommand(verb=tab.group(1), args={"n": int(tab.group(2))},
@@ -271,12 +336,16 @@ def with_state():
                     problem = None
                 if problem:
                     return ActionResult(command=cmd, ok=False, error=problem, elapsed_ms=0.0)
-            if cmd.verb not in ("select_tab", "close_tab", "click_text"):
+            if cmd.verb not in ("select_tab", "close_tab", "click_text", "type_in"):
                 return await execute(self, cmd, frame)
             start = time.perf_counter()
             try:
-                error = click_text(str(cmd.args.get("text", ""))) if cmd.verb == "click_text" \
-                    else tab_command(cmd.verb, int(cmd.args["n"]))
+                if cmd.verb == "click_text":
+                    error = click_text(str(cmd.args.get("text", "")))
+                elif cmd.verb == "type_in":
+                    error = type_in(int(cmd.args["n"]), str(cmd.args.get("text", "")))
+                else:
+                    error = tab_command(cmd.verb, int(cmd.args["n"]))
             except Exception as problem:
                 error = str(problem)
             return ActionResult(command=cmd, ok=error is None, error=error,
