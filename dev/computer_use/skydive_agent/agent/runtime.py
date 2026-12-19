@@ -1252,6 +1252,7 @@ class SkyDiveRuntime:
         task_gui_verbs: list[str] = []
         task_proof: list[str] = []  # what the system confirmed of the task's actions
         report_only = False  # verified complete: only the sentence for the user is still owed
+        claim_retried = False  # a "done" with nothing done was sent back to the fast model once
         reply_owed = False  # one confirmed action was the whole request: the next turn is the sentence alone
         claim_unchecked = False  # the fast model said "done" having done nothing: to be checked
         last_shortcut = ""  # the command-key shortcut pressed last in this task
@@ -1882,12 +1883,31 @@ class SkyDiveRuntime:
                     or (step >= self.cfg.agent.max_steps_per_task)
                 )
 
+                claim_again = (
+                    claim_unchecked and not task_gui_verbs and not claim_retried and pending_reply is not None
+                    and not fast_escalated and step < self.cfg.agent.max_steps_per_task
+                )
+                if claim_again:
+                    # "Done" with nothing done. Before the verifier is asked (three seconds),
+                    # the fast model is told so and asked once more (one): it then acts, or
+                    # says again that nothing is needed, and only that goes to the verifier.
+                    claim_retried = True
+                    claim_unchecked = False
+                    pending_reply = None
+                    said_in_task = False
+                    fast_stopped = False
                 if not fast_stopped:
                     # Keep running in the ultra-fast no-CoT closed loop until Fast finishes, loops, or hits burst cap!
                     pending_fast_frame = post_frame
                     summary = "; ".join(
                         f"{r.command.raw} -> {'OK' if r.ok else f'ERR({r.error})'}" + (f" [{r.note}]" if r.note else "") for r in step_results
                     )
+                    if claim_again:
+                        summary = (
+                            "your `done` was NOT accepted: no action has been taken for this request yet, so nothing "
+                            "on the screen has changed. Look at the State line and the screenshot: if the request is "
+                            "not yet true on the screen, emit the action for it now; only if it already is, `done` again"
+                        )
                     if marker_pt is not None:
                         summary += f" (red crosshair marks exact landing point {marker_pt[0]}, {marker_pt[1]})"
                     pending_fast_summary = summary
