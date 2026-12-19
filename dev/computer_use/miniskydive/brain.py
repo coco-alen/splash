@@ -551,6 +551,25 @@ def with_state():
                     return ActionResult(command=cmd, ok=False, elapsed_ms=0.0, error=(
                         "cmd+w is not used while several tabs are open: say which tab with "
                         f"`close_tab N`. Tabs: {listing}"))
+            if cmd.verb in ("press", "hotkey"):
+                keys = [str(k).lower() for k in cmd.args.get("keys") or []]
+                combo = "+".join(keys)
+                if front_app()[0] == "Finder" and len(keys) == 3 and set(keys[:2]) == {"cmd", "shift"} \
+                        and keys[2] in "dohaulrcfik":
+                    # The local model's memory of these is unreliable (cmd+shift+d for
+                    # Downloads: it is Desktop), and each wrong one cost a round with the
+                    # verifier. The Go menu names the folder.
+                    return ActionResult(command=cmd, ok=False, elapsed_ms=0.0, error=(
+                        f"{combo} is not used here: to show a folder in Finder, `click_text \"Go\"` "
+                        "and then `click_text` the folder's name in that menu"))
+                # Keys are pressed from here (cu.control): through the app the same shortcut
+                # had no effect in Finder, four times out of four.
+                try:
+                    from cu import control
+                    control.key(combo, strict=False)
+                    return ActionResult(command=cmd, ok=True, elapsed_ms=30.0)
+                except Exception:
+                    pass  # a key name cu does not know: the app's own way
             if cmd.verb == "open_url":
                 # A blank tab in front (just opened by cmd+t, or by the first half of a
                 # sentence) is where the page goes: opening another left the blank one behind.
