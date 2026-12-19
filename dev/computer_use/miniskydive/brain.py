@@ -290,41 +290,65 @@ def screen_patch(at=None):
             return None
         rect = Quartz.CGRectMake(win["X"] + win["Width"] * 0.03, win["Y"] + win["Height"] * 0.15,
                                  win["Width"] * 0.94, win["Height"] * 0.8)
+    return rect, _gray(rect)
+
+
+def _gray(rect):
+    """That part of the screen as rows of brightness (None if it cannot be read)."""
+    import numpy as np
+    import Quartz
     image = Quartz.CGWindowListCreateImage(rect, Quartz.kCGWindowListOptionOnScreenOnly, 0,
                                            Quartz.kCGWindowImageNominalResolution)
     if image is None:
         return None
-    data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image))
-    return rect, np.frombuffer(bytes(data), dtype=np.uint8).astype(np.int16)
+    height, stride = Quartz.CGImageGetHeight(image), Quartz.CGImageGetBytesPerRow(image)
+    data = np.frombuffer(bytes(Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image))), dtype=np.uint8)
+    if height <= 0 or data.size < height * stride:
+        return None
+    return data[:height * stride].reshape(height, stride)[:, 1::4].astype(np.float32)  # (one channel)
 
 
 def patch_moved(before) -> bool:
-    """Is that part of the screen different once it has come to rest? (At a page's end Safari
-    bounces: it moves and comes back, which is not a scroll.)"""
+    """Has what is there shifted up or down, once it has come to rest? A shift, not any
+    change: something that lights up or pops open under the pointer (Wikipedia shows a
+    preview of the link it lies on) changes the picture without the page having moved, and
+    at a page's end Safari bounces and comes back."""
     import numpy as np
-    import Quartz
     rect, was = before
+    if was is None:
+        return False
 
-    def shot():
-        image = Quartz.CGWindowListCreateImage(rect, Quartz.kCGWindowListOptionOnScreenOnly, 0,
-                                               Quartz.kCGWindowImageNominalResolution)
-        if image is None:
-            return None
-        return np.frombuffer(bytes(Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image))),
-                             dtype=np.uint8).astype(np.int16)
-
-    def differ(a, b) -> bool:
-        return a is None or b is None or a.shape != b.shape or float((np.abs(a - b) > 24).mean()) > 0.01
+    def same(a, b) -> bool:
+        return a is not None and b is not None and a.shape == b.shape and float((np.abs(a - b) > 24).mean()) <= 0.01
     time.sleep(0.12)
-    last = shot()
+    last = _gray(rect)
     for _ in range(9):  # until two looks in a row agree (about a second at most)
         time.sleep(0.11)
-        now = shot()
-        still = not differ(last, now)
+        now = _gray(rect)
+        still = same(last, now)
         last = now
         if still:
             break
-    return last is not None and differ(was, last)
+    if last is None or last.shape != was.shape:
+        return last is not None
+    if same(was, last):
+        return False
+    # the rows of the picture, each as one number: at what shift do "before" and "after" agree best?
+    a, b = was.mean(axis=1), last.mean(axis=1)
+    a, b = a - a.mean(), b - b.mean()
+    rows = len(a)
+    best, best_err = 0, float(np.mean((a - b) ** 2))
+    for shift in range(-(rows // 2), rows // 2 + 1, 2):
+        if abs(shift) < 6:
+            continue
+        err = float(np.mean((a[shift:] - b[:rows - shift]) ** 2)) if shift > 0 else float(
+            np.mean((a[:rows + shift] - b[-shift:]) ** 2))
+        if err < best_err * 0.6:  # (clearly better than no shift at all)
+            best, best_err = shift, err
+    if best != 0:
+        return True
+    # no shift explains it: a whole new screenful (a long scroll), or only something lit up?
+    return float((np.abs(was - last) > 24).mean()) > 0.35
 
 
 AT_EDGE_DIFF = [0.0]
