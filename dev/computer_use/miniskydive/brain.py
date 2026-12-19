@@ -251,7 +251,7 @@ def calculator_display() -> list[str]:
     from cu.axtree import _attr
     window = _attr(AX.AXUIElementCreateApplication(front_app()[1]), "AXFocusedWindow")
     queue, texts, seen = [window] if window is not None else [], [], 0
-    while queue and seen < 400 and len(texts) < 4:
+    while queue and seen < 60 and len(texts) < 2:  # (the display comes first in the window)
         element = queue.pop(0)
         seen += 1
         if _attr(element, "AXRole") in ("AXStaticText", "AXTextField") and _attr(element, "AXValue"):
@@ -821,8 +821,13 @@ def with_state():
                         start = time.perf_counter()
                         sum_ = re.sub(r"\s+", "", text).replace("×", "*").replace("÷", "/").replace("−", "-")
                         if re.fullmatch(r"[0-9.+\-*/()%]+=?", sum_) and sum_[:1].isdigit():
-                            press_keys("escape")
-                            time.sleep(0.1)
+                            for _ in range(4):
+                                # (one escape clears the entry, not a sum left pending: "12×"
+                                # left from before made 12*34 into 12×12×34 = 4,896)
+                                press_keys("escape")
+                                time.sleep(0.12)
+                                if calculator_display() in ([], ["0"]):
+                                    break
                             type_keys(sum_ if sum_.endswith("=") else sum_ + "=")
                             time.sleep(0.45)
                             shows = calculator_display()
