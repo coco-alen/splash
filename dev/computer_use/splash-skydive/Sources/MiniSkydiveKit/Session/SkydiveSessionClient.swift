@@ -123,6 +123,33 @@ public final class SkydiveSessionClient: NSObject, URLSessionWebSocketDelegate {
         return comps.url ?? URL(string: MiniSkydiveConstants.defaultBrainHTTPURL)!
     }
 
+    /// The voice calibration kept by the brain: GET, or POST with "start" / "reset".
+    /// Returns (calibrated, waiting for the sentence).
+    public static func voiceCalibration(wsURL: URL, action: String? = nil) async -> (calibrated: Bool, calibrating: Bool)? {
+        let url = httpBaseURL(from: wsURL).appendingPathComponent("v1/voice")
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 3.0
+        if let action {
+            req.httpMethod = "POST"
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: ["action": action])
+        }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return ((obj["calibrated"] as? Bool) ?? false, (obj["calibrating"] as? Bool) ?? false)
+    }
+
+    /// Restart the microphone with or without automatic gain.
+    public func setAutomaticGain(_ on: Bool) {
+        guard micCapture.automaticGain != on else { return }
+        micCapture.automaticGain = on
+        if micCapture.isRunning {
+            micCapture.stop()
+            micCapture.start()
+        }
+    }
+
     public static func fetchRuntimeConfig(wsURL: URL) async -> BackendRuntimeConfig? {
         let url = httpBaseURL(from: wsURL).appendingPathComponent("v1/config")
         var req = URLRequest(url: url)

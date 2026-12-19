@@ -11,6 +11,9 @@ public final class MicCaptureEngine {
     public private(set) var isRunning: Bool = false
     public var isMuted: Bool = false
     public var echoCancellation: Bool = true
+    /// Automatic gain evens out loud and quiet voices: off while a voice calibration is in
+    /// force, which tells the user from a voice across the room by its loudness.
+    public var automaticGain: Bool = true
     public private(set) var voiceProcessingActive: Bool = false
     public private(set) var isDeliveringZeroSilence: Bool = false
 
@@ -114,7 +117,7 @@ public final class MicCaptureEngine {
             do {
                 try inputNode.setVoiceProcessingEnabled(true)
                 inputNode.isVoiceProcessingBypassed = false
-                inputNode.isVoiceProcessingAGCEnabled = true
+                inputNode.isVoiceProcessingAGCEnabled = automaticGain
                 inputNode.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
                     enableAdvancedDucking: false,
                     duckingLevel: .min

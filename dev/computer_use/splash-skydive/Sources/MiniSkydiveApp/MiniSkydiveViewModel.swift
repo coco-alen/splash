@@ -72,6 +72,43 @@ final class MiniSkydiveViewModel: ObservableObject {
             speaker.voice = replyVoice
         }
     }
+    /// The user's voice has been measured: quieter voices are ignored (and the microphone
+    /// runs without automatic gain, so that loudness means distance).
+    @Published var voiceCalibrated: Bool = false
+    @Published var voiceCalibrating: Bool = false
+
+    func syncVoiceCalibration() async {
+        guard let state = await SkydiveSessionClient.voiceCalibration(wsURL: parsedWSURL) else { return }
+        voiceCalibrated = state.calibrated
+        voiceCalibrating = state.calibrating
+        session.setAutomaticGain(!(state.calibrated || state.calibrating))
+    }
+
+    func calibrateVoice() {
+        session.setAutomaticGain(false)
+        voiceCalibrating = true
+        presentBubble(
+            LiveBubble(text: "Say one sentence in your normal voice, from where you usually sit.", isTranscript: false, isFinal: true, usesScreenCaption: false),
+            autoDismissAfter: 12
+        )
+        Task {
+            _ = await SkydiveSessionClient.voiceCalibration(wsURL: parsedWSURL, action: "start")
+            for _ in 0..<32 {  // until the sentence has been heard, or 16 s
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                await syncVoiceCalibration()
+                if !voiceCalibrating { break }
+            }
+            await syncVoiceCalibration()
+        }
+    }
+
+    func resetVoiceCalibration() {
+        Task {
+            _ = await SkydiveSessionClient.voiceCalibration(wsURL: parsedWSURL, action: "reset")
+            await syncVoiceCalibration()
+        }
+    }
+
     /// True while a reply is being spoken (the bar shows it).
     @Published var isReplying: Bool = false
     let speaker = ReplySpeaker()
@@ -203,6 +240,7 @@ final class MiniSkydiveViewModel: ObservableObject {
             case .alreadyRunning, .started:
                 self.connectionNote = nil
                 await self.syncConfigFromBackend()
+                await self.syncVoiceCalibration()
                 self.session.connect(
                     liveOn: self.liveEnabled,
                     driveMode: self.driveMode,

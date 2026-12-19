@@ -187,6 +187,26 @@ struct SettingsWindowView: View {
                 Toggle("Let model see Splash Skydive's own windows", isOn: $vm.letModelSeeOwnWindow)
             }
 
+            Section("Whose voice") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(vm.voiceCalibrating ? "Listening for your sentence…"
+                             : vm.voiceCalibrated ? "Calibrated to your voice" : "Not calibrated: every voice is heard")
+                        Text("Say one sentence from where you sit. Voices much quieter than yours (other people, a video, a call across the room) are then ignored.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if vm.voiceCalibrated {
+                        Button("Reset") { vm.resetVoiceCalibration() }
+                    }
+                    Button(vm.voiceCalibrated ? "Recalibrate" : "Calibrate") { vm.calibrateVoice() }
+                        .buttonStyle(.borderedProminent)
+                        .tint(MSDesign.coral)
+                        .disabled(vm.voiceCalibrating || vm.connection != .connected)
+                }
+            }
+
             Section("Voice") {
                 Toggle("Speak replies aloud (as well as showing them)", isOn: $vm.speakReplies)
                 Picker("Voice", selection: $vm.replyVoice) {

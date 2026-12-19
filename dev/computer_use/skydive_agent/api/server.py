@@ -511,6 +511,21 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             im.save(buf, format="JPEG", quality=60)
             return Response(buf.getvalue(), media_type="image/jpeg")
 
+    async def voice_status(_req: Request) -> JSONResponse:
+        return JSONResponse(rt.voice.status())
+
+    async def voice_calibrate(req: Request) -> JSONResponse:
+        """{"action": "start"}: the next sentence is the user's voice. {"action": "reset"}: none."""
+        try:
+            body = await req.json()
+        except Exception:
+            body = {}
+        if body.get("action") == "reset":
+            rt.voice.reset()
+        else:
+            rt.voice.start(float(body.get("seconds", 15)))
+        return JSONResponse(rt.voice.status())
+
     app = Starlette(
         routes=[
             Route("/console", console_page, methods=["GET"]),
@@ -530,6 +545,8 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             Route("/v1/input/text", input_text, methods=["POST"]),
             Route("/v1/input/audio", input_audio, methods=["POST"]),
             Route("/v1/control/stop", control_stop, methods=["POST"]),
+            Route("/v1/voice", voice_status, methods=["GET"]),
+            Route("/v1/voice", voice_calibrate, methods=["POST"]),
             WebSocketRoute("/v1/stream", stream_ws),
             WebSocketRoute("/v1/session", skydive_session_ws),
         ],

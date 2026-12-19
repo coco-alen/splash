@@ -504,6 +504,10 @@ class SkydiveAppSession:
         self.client_state: dict[str, Any] = {}
 
         self.live_on: bool = True
+        self.voice = base_runtime.voice
+        self._speech_started_at: float = 0.0
+        self._speech_ended_at: float = 0.0
+        self._last_final: tuple[str, float] = ("", 0.0)
         self._ptt_audio = bytearray()
         self._audio_logged_nonzero: bool = False
         self._asr_tasks: set[asyncio.Task[Any]] = set()
@@ -923,6 +927,7 @@ class SkydiveAppSession:
 
     def _spawn_asr_job(self, pcm16k: bytes) -> None:
         self._asr_in_flight += 1
+        started = self._speech_started_at  # (of this utterance: the next may begin meanwhile)
 
         async def _run() -> None:
             try:
@@ -930,6 +935,13 @@ class SkydiveAppSession:
                 transcript = asr_ev.text.strip()
                 print(f"[ASR] {asr_ev.elapsed_ms:.0f}ms -> {transcript!r}", flush=True)
                 if transcript and not _is_voice_filler(transcript):
+                    # A pause inside a sentence ends the utterance (300 ms): what comes within
+                    # 1.6 s of it is the same request going on, not a new one that replaces it.
+                    earlier, ended = self._last_final
+                    if earlier and started - ended < 1.6 and len(earlier) < 200:
+                        transcript = f"{earlier.rstrip()} {transcript}"
+                        print(f"[ASR] joined with the sentence before: {transcript!r}", flush=True)
+                    self._last_final = (transcript, self._speech_ended_at)
                     await self.emit("live.transcript", role="user", text=transcript, final=True)
                     await self._start_task(transcript, source="voice")
                 else:
@@ -1005,19 +1017,33 @@ class SkydiveAppSession:
                         self._utterance_emitted_ink = False
                         self._cancel_partial_asr()
                         print(f"[VAD] speech_start prob={ev.speech_prob}", flush=True)
+                        self._speech_started_at = time.monotonic()
                         # Instantly soft-pause pending GUI clicks (both user tasks and proactive screen watch!)
                         if self.runtime._state in ("running", "watching"):
                             self.runtime.set_soft_pause(True)
                         await self.emit("live.activity", who="user", active=True)
                         await self.set_label("Listening")
                     elif ev.kind == "speech_partial":
-                        self._spawn_partial_asr_job(ev.pcm, self._utterance_gen)
+                        if not self.voice.calibrating and not self.voice.far_so_far(ev.pcm):
+                            self._spawn_partial_asr_job(ev.pcm, self._utterance_gen)
                     elif ev.kind == "speech_end":
                         self._utterance_gen += 1
                         self._cancel_partial_asr()
                         print(f"[VAD] speech_end duration={ev.duration_ms:.0f}ms bytes={len(ev.pcm)}", flush=True)
                         await self.emit("live.activity", who="user", active=False)
-                        self._spawn_asr_job(ev.pcm)
+                        self._speech_ended_at = time.monotonic()
+                        heard = self.voice.hear(ev.pcm)
+                        if heard == "calibrated":
+                            print(f"[VOICE] calibrated: level {self.voice.near:.0f}", flush=True)
+                            self.runtime.set_soft_pause(False)
+                            await self.emit("say", text="Got it: that is your voice. Quieter voices will be ignored.")
+                            await self.set_label("Listening" if self.live_on else "Idle")
+                        elif heard == "far":
+                            print(f"[VOICE] ignored a voice too quiet to be the user ({self.voice.dropped} so far)", flush=True)
+                            self.runtime.set_soft_pause(False)
+                            await self.set_label("Listening" if self.live_on else "Idle")
+                        else:
+                            self._spawn_asr_job(ev.pcm)
             else:
                 if len(self._ptt_audio) + len(payload) <= 24000 * 2 * 120:
                     self._ptt_audio.extend(payload)

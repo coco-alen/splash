@@ -85,6 +85,9 @@ class SkyDiveRuntime:
         self._frame_provider = frame_provider
         self._fresh_frame_provider = fresh_frame_provider
 
+        from ..audio.calibration import VoiceCalibration
+        from pathlib import Path as _Path
+        self.voice = VoiceCalibration(_Path(self.cfg.context.runs_dir) / "voice.json")
         self._latest_frame: ScreenFrame | None = None
         self._seen_frame: ScreenFrame | None = None  # the newest screenshot in the model's history
         self._initial_frame_recorded: bool = False
