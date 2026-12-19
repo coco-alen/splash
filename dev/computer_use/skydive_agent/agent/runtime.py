@@ -1239,6 +1239,7 @@ class SkyDiveRuntime:
         # The screen as the model last saw it (the live watch feeds it every change): when the
         # screen has not changed since, that screenshot is not sent again, and the first
         # action costs only the request's words (0.1-0.2 s to first token against 0.6-0.9 s).
+        marks: list[tuple[str, float]] = [("frame", time.perf_counter())]  # where the first step's time goes
         for _ in range(40):  # a priming under way (at most ~1 s): its frame is this request's
             if not self._priming:
                 break
@@ -1260,6 +1261,11 @@ class SkyDiveRuntime:
                 and self._seen_frame is not None and self._spec["seq"] == self._seen_frame.seq
             ):
                 spec = self._spec
+            elif self._spec is not None and self._spec["key"] == key:
+                print(f"[SPEC] not usable: turns {self._spec['turns']} -> {len(self.memory._turns)}, "
+                      f"seq {self._spec['seq']} -> {self._seen_frame.seq if self._seen_frame else None}", flush=True)
+            elif self._spec is not None:
+                print(f"[SPEC] for other words: {self._spec['key']!r} vs {key!r}", flush=True)
             self._spec, self._spec_key = None, ""
         frame_seen = False
         if (
@@ -1271,13 +1277,32 @@ class SkyDiveRuntime:
             cand = initial_frame if (initial_frame is not None and initial_frame.seq != self._seen_frame.seq) else None
             if cand is None:
                 frame_seen = True
-            elif await asyncio.to_thread(self._visual_diff_ratio, self._seen_frame.jpeg_bytes, cand.jpeg_bytes) < 0.012:
-                frame_seen = True
+            else:
+                like = cand
+                if (
+                    SkyDiveRuntime.direct_frame is not None
+                    and (cand.width, cand.height) != (self._seen_frame.width, self._seen_frame.height)
+                ):
+                    # The screen the model saw was captured here; the request's frame comes from
+                    # the app, one pixel row different in size. Compared with each other, an
+                    # unchanged screen "moved" 2.4% (every sharp edge, shifted), and the step
+                    # worked out ahead was dropped: 1.2 s lost on about half the requests.
+                    # Like is compared with like.
+                    try:
+                        like = await asyncio.to_thread(SkyDiveRuntime.direct_frame, cand.seq)
+                    except Exception:
+                        like = cand
+                moved = await asyncio.to_thread(self._visual_diff_ratio, self._seen_frame.jpeg_bytes, like.jpeg_bytes)
+                frame_seen = moved < 0.012
+                if not frame_seen:
+                    print(f"[SPEC] the screen moved {moved * 100:.1f}% since seq={self._seen_frame.seq}: "
+                          f"{'the step worked out ahead is dropped' if spec is not None else 'a new screenshot is sent'}", flush=True)
             if frame_seen:
                 initial_frame = self._seen_frame
                 self._latest_frame = self._seen_frame
         if not frame_seen:
             spec = None  # the screen moved on: what was worked out was for another screen
+        marks.append(("spec", time.perf_counter()))
         carried = list(getattr(self, "_carried", []) or [])
         self._carried = []
         if carried:
@@ -1562,6 +1587,8 @@ class SkyDiveRuntime:
                         cmd = await cmd_queue.get()
                         if cmd is None:
                             return
+                        if marks:
+                            marks.append(("got", time.perf_counter()))
                         if not self._resume_event.is_set():
                             try:
                                 await asyncio.wait_for(self._resume_event.wait(), timeout=6.0)
@@ -1642,7 +1669,11 @@ class SkyDiveRuntime:
                             # What follows a failure in the same turn was written without knowing
                             # of it ("type" failed, yet "press enter" and "done" went ahead).
                             continue
+                        if marks:
+                            marks.append(("guards", time.perf_counter()))
                         await self._emit("action.emit", step=step, raw=cmd.raw, verb=cmd.verb, args=cmd.args)
+                        if marks:
+                            marks.append(("emit", time.perf_counter()))
                         if cmd.verb == "wait":
                             # Event-driven interruptible wait:
                             # - Wakes immediately (<1ms) when live speech arrives.
@@ -1675,6 +1706,12 @@ class SkyDiveRuntime:
                                 elapsed_ms=(time.perf_counter() - t_w0) * 1000.0,
                             )
                         else:
+                            if marks:
+                                marks.append(("execute", time.perf_counter()))
+                                print("[TIMING] first action after the frame: " + ", ".join(
+                                    f"{name} +{(t - marks[i][1]) * 1000:.0f} ms" for i, (name, t) in enumerate(marks[1:])),
+                                    flush=True)
+                                marks.clear()
                             res = await self._execute_tracked(cmd, self._latest_frame)
                         if cmd.verb not in ("say", "done", "noop", "wait"):
                             last_confirmed = cmd.raw.strip() if (res.ok and (res.note or "").startswith("verified")) else ""
@@ -1723,6 +1760,8 @@ class SkyDiveRuntime:
                         async def _ahead():  # the step worked out before the sentence was over
                             yield spec["raw"]
 
+                        if step == 1:
+                            marks.append(("stream", time.perf_counter()))
                         stream = _ahead() if (step == 1 and spec is not None) else self.llm.stream_fast_action(action_messages)
                         async for delta in stream:
                             if self._cancel_event.is_set():
