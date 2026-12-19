@@ -93,6 +93,15 @@ of each task, `speculate` at the first pause, `type_in`, the click's landing in 
 the tab the user was on before named in the State line, cmd+w refused with several tabs
 open, and `open_url` reusing a blank tab.
 
+The last run of that day (same seven spoken requests, plus a question; no correction by the
+verifier was needed): replies 3.3-3.8 s after the voice stopped for the four browser requests
+(the system confirmed each: no Kimi), 6.8-10.2 s for the three in Finder (two or three label
+clicks, then Kimi's check), about 40 s of working time in all against the baseline's 107 s.
+Further guards from the user's and the tests' failures: keys are pressed from the brain;
+Finder's folders go through the Go menu; one tab closed per request; a "done" with nothing
+done is checked; nothing written after a screen-changing action in the same turn is run;
+"open Google" without Chrome is the website.
+
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
 
