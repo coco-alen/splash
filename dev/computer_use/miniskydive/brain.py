@@ -148,6 +148,9 @@ def tab_command(verb: str, n: int) -> str | None:
     return None
 
 
+LAST_CLICK = [""]  # the role of what click_text last clicked
+
+
 def click_text(label: str) -> str | None:
     """Click what shows `label` in the app in front, found in its Accessibility tree: exact
     where a coordinate from the local model is not (15 of 24 on a web page, 22 of 24 in
@@ -182,6 +185,7 @@ def click_text(label: str) -> str | None:
             "; use click X Y on what you see")
     match.sort(key=lambda e: (not e.in_menu, e.frame[1], e.frame[0]))  # an open menu first
     x, y = match[0].center
+    LAST_CLICK[0] = match[0].role
     control.click(x, y)
     return None
 
@@ -649,7 +653,7 @@ def with_state():
                 note = ""
                 if cmd.verb == "click_text":
                     error = click_text(str(cmd.args.get("text", "")))
-                    if error is None:
+                    if error is None and LAST_CLICK[0] != "AXMenuBarItem":  # (a menu opening shows nothing yet)
                         note = await asyncio.to_thread(shown, str(cmd.args.get("text", "")))
                 elif cmd.verb == "type_in":
                     error = type_in(int(cmd.args["n"]), str(cmd.args.get("text", "")),
