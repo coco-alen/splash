@@ -842,6 +842,11 @@ def with_state():
                                 if names:
                                     error = (f"the menu bar has no {str(label)!r}: its menus are "
                                              + ", ".join(names) + ". Use these names as written")
+                            else:  # (the menu is open and the item is not in it: closed again)
+                                try:
+                                    press_keys("escape")
+                                except Exception:
+                                    pass
                             break
                         time.sleep(0.15)
                     if error is None:

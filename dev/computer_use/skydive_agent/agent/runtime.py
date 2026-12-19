@@ -1778,9 +1778,12 @@ class SkyDiveRuntime:
                     and not r.note.startswith("not run:")
                 ]
                 if acted_now:
-                    last_proven = acted_now[-1].note.startswith("verified:") or self._numbered(goal, acted_now[-1].note)
+                    last_proven = acted_now[-1].ok and (
+                        acted_now[-1].note.startswith("verified:") or self._numbered(goal, acted_now[-1].note))
+                    # (an action that was refused or found nothing to act on did nothing: it is
+                    # not one of the request's actions, and the next one stands on its own)
                     all_proven = all_proven and all(
-                        (a.note or "").startswith("verified") for a in acted_now)
+                        (a.note or "").startswith("verified") for a in acted_now if a.ok)
                 task_proof.extend(
                     r.note for r in step_results
                     if r.note.startswith("verified:")
@@ -1941,6 +1944,13 @@ class SkyDiveRuntime:
                 # result: the app is in front, the browser shows the site, the page scrolled)
                 # is not sent to the verifier. One action only: "open Finder and show my
                 # Documents" ended at "opened Finder" when two were let through unchecked.
+                # Failures that changed nothing on the screen (a name not found, a shortcut
+                # refused, a tab that is not there) do not by themselves call for the verifier
+                # when what was then done is confirmed by the system.
+                failed_harmlessly = all(
+                    r.ok or r.command.verb in ("click_text", "menu", "select_tab", "close_tab", "press", "hotkey", "type_in")
+                    for r in burst_action_results
+                ) and sum(1 for r in burst_action_results if not r.ok) <= 1
                 early = getattr(self, "_early_done", None)
                 self._early_done = None
                 if (early and time.monotonic() - early[0] < 12.0 and early[2].startswith("verified:")
@@ -1969,14 +1979,14 @@ class SkyDiveRuntime:
                     and all_proven
                     and source in ("voice", "text", "ws_text")
                     and self._parts(goal) <= 2
-                    and not any(not r.ok for r in burst_action_results)
+                    and failed_harmlessly
                 )
                 needs_reflect = (
                     self.cfg.agent.reflect_mode.lower() == "always"
                     or (any_gui_executed_in_task and not trivial)
                     or fast_escalated
                     or fast_gave_up_noop
-                    or had_error
+                    or (had_error and not trivial)
                     or repeated_same_action
                     or hit_burst_cap
                     or empty_stop
