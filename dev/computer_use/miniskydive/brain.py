@@ -506,7 +506,18 @@ class Verifier(UnifiedDualModeLLM):
                     parts.insert(0, part)
                 message = {**message, "content": parts}
             out.insert(0, message)
-        return super().build_low_reflect_payload(out)
+        payload = super().build_low_reflect_payload(out)
+        last = out[-1].get("content") if out else ""
+        text = last if isinstance(last, str) else " ".join(
+            part.get("text", "") for part in last if isinstance(part, dict))
+        if "has acted once and has not reported yet" in text:
+            # One self-contained action to check against the screen and the State line: no
+            # thinking (1.5 s against 2.2-3.8). Anything longer keeps its thinking.
+            payload["thinking"] = {"type": "disabled"}
+            payload["chat_template_kwargs"] = {"enable_thinking": False}
+            payload.pop("reasoning_effort", None)
+            payload["max_tokens"] = 400
+        return payload
 
 
 class Llm(UnifiedDualModeLLM):
