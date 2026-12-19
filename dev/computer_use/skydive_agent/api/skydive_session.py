@@ -1189,6 +1189,15 @@ class SkydiveAppSession:
             # Push-to-talk: the key or the bar's tag has just gone down. What is said until it
             # is let go is the request, whoever else is talking; the screen goes into the
             # model's cache meanwhile.
+            if self.live_on:
+                # The app holds the microphone shut between presses, and may not have said
+                # that listening is off (its message can precede the connection): what is
+                # held must go to the buffer, not to the open-microphone detector, which
+                # would wait for a silence that never arrives once the key is up.
+                self.live_on = False
+                self._utterance_gen += 1
+                self._cancel_partial_asr()
+                self.runtime.vad.reset()
             self._ptt_audio.clear()
             self._last_final = ("", 0.0)
             self._speech_started_at = time.monotonic()
