@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Splash Skydive</string>
+	<key>CFBundleExecutable</key>
+	<string>SplashSkydive</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>ai.inco.splash-skydive</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Splash Skydive</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.2.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.productivity</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Splash Skydive observes your screen so it can understand your visual context and verify actions.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Splash Skydive listens to your voice so you can speak naturally and trigger desktop actions.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Splash Skydive uses Apple Events to launch and coordinate apps on your Mac.</string>
+	<key>NSAccessibilityUsageDescription</key>
+	<string>Splash Skydive uses Accessibility to click, type, and draw on macOS while stopping immediately when you take over.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Apache-2.0 License. Based on MiniSkydive (MiG-NJU).</string>
+</dict>
+</plist>

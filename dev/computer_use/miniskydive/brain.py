@@ -60,22 +60,65 @@ MASKED = ("- Screenshots show only the windows of the app in front; everything e
           "`open_app` rather than clicking on gray.\n")
 
 
+# What cu live gives its model and MiniSkydive does not (LIVE.md, "history and state"): the
+# state a screenshot does not show, and what a request does and does not cover. Added to
+# MiniSkydive's prompt and to each turn; --stock leaves both out.
+RULES = """
+Understanding the request (both modes):
+- Each turn ends with a `State:` line read from the system, not from the picture: the app in front, the tabs of its front window left to right with the current one marked, how many windows it has, the other open apps. Trust it for which tabs and windows exist, and compare it with the State of earlier turns to see what your actions changed.
+- Do what was asked and no more. Stay in the app, window and tab in use. Never quit an app, close or reload other tabs or windows, or move to another app unless the request says so.
+- "The previous / last / other one" (page, tab, window, document, file) is the one that was in use BEFORE the current one, as the turns above show: never the current one. `hotkey cmd+w` closes the CURRENT tab or window, so it is wrong for "the previous one": click the close button on that tab itself (in a tab bar it appears when the pointer is over the tab: `move` there first), or switch to it, close it, and return to where the user was.
+- `open_url` already opens its page in a new tab: do not press cmd+t before it (that leaves a blank tab behind).
+- In LOW_THINK_REFLECT, check the State line: the task is complete only if the thing the user named changed, and nothing else did. If the wrong tab, window or file was closed or changed, the task is NOT complete: plan to restore it (cmd+shift+t reopens a closed browser tab) and then do what was asked.
+"""
+
+
+def state_line() -> str:
+    from cu.desktop import app_state
+    try:
+        return f"State: {guard.frontmost()[0]} is in front{app_state()}."
+    except Exception:
+        return ""
+
+
+def with_state():
+    """Every runtime (the app makes one per session) gets RULES in its prompt and the State
+    line on each turn. Patched on the classes, since the sessions build their own."""
+    from skydive_agent.context.memory import SharedKVCacheMemory32K
+    if getattr(SkyDiveRuntime, "_splash", False):
+        return
+    made, append = SkyDiveRuntime.__init__, SharedKVCacheMemory32K.append_user
+
+    def init(self, *args, **kwargs):
+        made(self, *args, **kwargs)
+        self.memory.system_prompt += RULES
+
+    def append_user(self, text, **kwargs):
+        if text.startswith("[MODE:") and threading.current_thread() is threading.main_thread():
+            text = text + "\n" + state_line()
+        return append(self, text, **kwargs)
+    SkyDiveRuntime.__init__, SharedKVCacheMemory32K.append_user = init, append_user
+    SkyDiveRuntime._splash = True
+    guard.allow_all()  # (only so that every open app may be named in the State line)
+
+
 def inco_key() -> str:
-    key = os.environ.get("INCO_API_KEY", "")
+    key = os.environ.get("INCO_API_KEY", "") or os.environ.get("SKYDIVE_API_TOKEN", "")
     path = Path(os.environ.get("INCO_ENV", Path.home() / ".config/inco.env"))
     if not key and path.exists():
         for line in path.read_text().splitlines():
             if line.strip().startswith(("INCO_API_KEY=", "export INCO_API_KEY=")):
                 key = line.split("=", 1)[1].strip().strip("\"'")
-    if not key:
-        sys.exit("An Inco model needs INCO_API_KEY (in the environment or ~/.config/inco.env).")
+    if not key:  # the app can still send one (its Model panel)
+        print("No Inco key: set INCO_API_KEY, ~/.config/inco.env, or the key in the app.",
+              flush=True)
     return key
 
 
 def endpoint(cfg, name: str):
     """`cfg` (an LLMConfig) pointed at `name`: `local`, or an Inco model."""
     cfg.dialect = "qwen4"  # enable_thinking in chat_template_kwargs, reasoning_effort for slow
-    if name == "local":
+    if name == "local" or "/" in name:  # the local model, by its id too
         with urllib.request.urlopen(SPLASH + "/models", timeout=10) as r:
             cfg.base_url, cfg.model = SPLASH, json.load(r)["data"][0]["id"]
         cfg.api_key_cleared = True
@@ -230,10 +273,12 @@ class Guarded:
 
 
 def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool = False,
-            asr: str = "omni", asr_port: int = 8178) -> SkyDiveRuntime:
+            asr: str = "omni", asr_port: int = 8178, stock: bool = False) -> SkyDiveRuntime:
     """MiniSkydive's runtime as it ships (its own capture, executor, prompt and shell tool),
     with only the endpoints chosen here. `guarded` puts cu's guard and mask around it."""
     import copy
+    if not stock:
+        with_state()
     cfg = AppConfig()
     endpoint(cfg.llm, fast)
     slow_llm = None
@@ -281,7 +326,10 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="miniskydive.brain", description=__doc__.split("\n")[0])
     parser.add_argument("mode", choices=["serve", "say"])
     parser.add_argument("text", nargs="*", help="say: the requests, in order")
-    parser.add_argument("--fast", default="kimi-k3.1-pro:fast", help="local, or an Inco model")
+    parser.add_argument("--fast", default=os.environ.get("SKYDIVE_MODEL") or
+                        "kimi-k3.1-pro:fast", help="local, or an Inco model")
+    parser.add_argument("--stock", action="store_true", help="MiniSkydive's prompt and turns "
+                        "untouched: without the State line and the rules on scope")
     parser.add_argument("--slow", help="the verifier and planner's model (default: --fast's)")
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--guarded", action="store_true", help="cu's guard in front of each "
@@ -295,7 +343,7 @@ def main(argv=None) -> int:
     import ApplicationServices
     if not ApplicationServices.AXIsProcessTrusted():
         sys.exit("This needs Accessibility permission for the app running this terminal.")
-    rt = runtime(args.fast, args.slow, args.memory, args.guarded, args.asr)
+    rt = runtime(args.fast, args.slow, args.memory, args.guarded, args.asr, stock=args.stock)
     rt.on_event(log(time.monotonic()))
     if args.mode == "serve":
         import uvicorn
