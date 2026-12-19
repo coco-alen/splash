@@ -736,16 +736,26 @@ class SkyDiveRuntime:
         return False
 
     @staticmethod
+    def _question_to_me(goal: str) -> bool:
+        """One short question, on its own: the kind put to an assistant ("现在几点了？", "这个页面
+        讲的是什么？"). A question inside a run of talk ("…多少钱？五十万。我没问…") is part of
+        the talk."""
+        import re as _re
+        text = goal.strip()
+        sentences = [s for s in _re.split(r"[。.!！?？]+", text) if s.strip()]
+        return len(text) <= 36 and len(sentences) <= 2 and SkyDiveRuntime._asks(text)
+
+    @staticmethod
     def _commands(goal: str) -> bool:
         """Plain words of command to the assistant: a verb of its trade at the start."""
         import re as _re
         text = _re.sub(r"^[\s，,。呃嗯啊哦那好吧的OKok]+", "", goal.strip())
         return bool(_re.search(
             r"打开|关掉|关闭|切换|切回|回到|搜索|搜一下|滚动|往下滑|往上滑|往下滚|往上滚|新建|新开|最小化|最大化|退出|"
-            r"点击|点一下|我们去|播放|暂停|静音|帮我|请你|麻烦你|给我|能不能|可以帮|看看|看一下|找一下|查一下|翻译|总结|"
+            r"点击|点一下|我们去|播放|暂停|静音|帮我|请你|麻烦你|能不能|可以帮|找一下|查一下|翻译|总结|"
             r"解释|读一下|算一下|截图|复制|粘贴|保存|下载|发送|新开|设置|调大|调小|"
             r"\b(?:open|close|switch to|search|scroll|go to|quit|click|minimi[sz]e|play|pause|mute|help me|please|can you|could you|find|translate|summari[sz]e|explain|read|show me|tell me|take a|copy|paste|save|download|write|set|turn)\b",
-            text[:16], _re.IGNORECASE))
+            text[:20] if _re.search(r"[\u4e00-\u9fff]", text[:10]) else text[:30], _re.IGNORECASE))
 
     @staticmethod
     def _asks(goal: str) -> bool:
@@ -1873,7 +1883,8 @@ class SkyDiveRuntime:
                                 cmd.verb in ("say", "done") and source == "voice" and not proactive_watch and not hold
                                 and not report_only and not task_gui_verbs
                                 and str(cmd.args.get("text", "")).strip()
-                                and not (self._commands(goal) or self._asks(goal))
+                                and not (self._commands(goal) or self._question_to_me(goal)
+                                         or getattr(self, "_taken_up", False))
                             ):
                                 # Words that neither ask nor tell the assistant anything are not
                                 # answered: it does not join a conversation. (Just after a start,

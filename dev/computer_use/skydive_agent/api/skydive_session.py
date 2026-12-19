@@ -804,6 +804,8 @@ class SkydiveAppSession:
                 if dec.get("should_continue") and not dec.get("task_completed"):
                     await self.set_label("Working", detail="Action")
             elif ev.type == "task.completed":
+                if time.monotonic() < getattr(self, "_engaged_until", 0.0):
+                    self._engaged_until = time.monotonic() + 20.0  # (from the end of the task)
                 status = ev.data.get("status", "completed")
                 if status in ("early_acted", "early_noop"):
                     if self.runtime._state != "running" and self._asr_in_flight == 0:
@@ -1008,8 +1010,14 @@ class SkydiveAppSession:
                         return
                     held = self._ptt_held()
                     commands = self.runtime._commands(transcript)
-                    asks = self.runtime._asks(transcript)
-                    if not held and not commands and (self.runtime.room_busy() or not asks):
+                    asks = self.runtime._question_to_me(transcript)
+                    # (what follows within twenty seconds of a request that was taken up is part of
+                    # the same exchange: "不对，你点的是第四个", "没有，你没有动")
+                    engaged = time.monotonic() < getattr(self, "_engaged_until", 0.0)
+                    self.runtime._taken_up = held or commands or engaged
+                    if held or commands or engaged or (asks and not self.runtime.room_busy()):
+                        self._engaged_until = time.monotonic() + 45.0  # (the task's own time, then twenty seconds)
+                    if not held and not commands and not engaged and (self.runtime.room_busy() or not asks):
                         # Taken up: words of command, and questions while no conversation is going
                         # on in the room. Not taken up: plain statements (the assistant does not
                         # join a conversation: put to the models, they were answered, the fast
