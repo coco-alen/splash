@@ -856,6 +856,9 @@ def with_state():
             line = wrapped.group(1)
         line = re.sub(r"\s*</?(tool_call|tool_response|think|function|parameter)\b.*$", "", line)
         line = line.strip().strip("`").strip()  # the plan quotes commands in backticks
+        spoken = re.match(r'((?:done|say)\s+"[^"]*")\s*[<`\[{(].*$', line)
+        if spoken:  # (`done "…"<function_calls`: what trails the closing quote is not the sentence)
+            line = spoken.group(1)
         label = re.match(r"(?:click_text|click)\s+[\"“'](.+?)[\"”']\s*$", line)
         if label:  # (`click "label"` with no coordinates is the same thing)
             return [ActionCommand(verb="click_text", args={"text": label.group(1)},
@@ -1051,7 +1054,25 @@ def with_state():
                 except Exception:
                     pass
                 before = await asyncio.to_thread(screen_patch)
-                result = await execute(self, cmd, frame)
+                dy = int(cmd.args.get("dy", 0) or 0)
+                result = None
+                if dy and not int(cmd.args.get("dx", 0) or 0):
+                    # The wheel is turned here, in lines (negative is down, in every app). The
+                    # app's own scroll went down in Edge and UP in Safari for the same command:
+                    # "scroll down" did nothing at the top of a Safari page, and "scroll up a
+                    # bit" sent one to its end.
+                    try:
+                        from cu import control
+                        from cu.desktop import screen_points
+                        width, height = screen_points()
+                        notches = max(1, min(25, round(abs(dy) / 45)))
+                        await asyncio.to_thread(control.scroll, float(cmd.args["x"]) / 1000.0 * width,
+                                                float(cmd.args["y"]) / 1000.0 * height, -notches if dy > 0 else notches)
+                        result = ActionResult(command=cmd, ok=True, elapsed_ms=0.0)
+                    except Exception:
+                        result = None
+                if result is None:
+                    result = await execute(self, cmd, frame)
                 if not result.ok or before is None:
                     return result
                 moved = await asyncio.to_thread(patch_moved, before)

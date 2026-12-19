@@ -1818,8 +1818,14 @@ class SkyDiveRuntime:
                         raw_chunks.append(instant_clear.raw)
                         cmd_queue.put_nowait(instant_clear)
                     else:
+                        said_lines: set[str] = set()
+
                         def _enqueue(cmd: ActionCommand) -> None:
                             nonlocal said_in_task, pending_reply, step_has_gui, claim_unchecked
+                            if cmd.verb in ("say", "done") and cmd.raw.strip() in said_lines:
+                                return  # (the same sentence written again in one turn: once is enough)
+                            if cmd.verb in ("say", "done"):
+                                said_lines.add(cmd.raw.strip())
                             if cmd.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS):
                                 step_has_gui = True
                             # A task that touched the screen says nothing until the verifier has
@@ -2148,7 +2154,7 @@ class SkyDiveRuntime:
                     if noop_again:
                         summary = (
                             "your `noop` was NOT accepted: these words are a direct request to you. If what they ask "
-                            "is already so on the screen, say that: done \"…已经…了\" (in the user's language); if not, carry it out now"
+                            "is already so on the screen, say so in one `done` sentence (in the user's language); if not, carry it out now"
                         )
                     elif claim_again:
                         summary = (
