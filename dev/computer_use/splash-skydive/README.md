@@ -19,17 +19,53 @@ The Swift module and type names are still MiniSkydive's, to keep the diff with u
     ./scripts/bundle.sh                 # builds build/Splash Skydive.app, registers the brain
     open "build/Splash Skydive.app"
 
-Needs: MiniSkydive's Python package in `dev/computer_use/.venv`
-(`uv pip install -e ~/project/MiniSkydive` and `--no-deps silero-vad`), this branch's Splash
-server on 8101 for the local model, Splash Omni on 8178 (speech in) and 8179 (speech out),
-and an Inco key for the hosted models (the key drawer, `$INCO_API_KEY` or `~/.config/inco.env`).
+Needs, in `dev/computer_use/.venv`: the engine's dependencies (`uv pip install -e
+~/project/MiniSkydive` brings them, then `--no-deps silero-vad`; the engine's code itself is
+`dev/computer_use/skydive_agent`, which shadows that install). Running: this branch's Splash
+server on 8101 (the local model), Splash Omni on 8178 (speech in) and 8179 (speech out), and
+an Inco key for Kimi (`~/.config/inco.env`, `$INCO_API_KEY`, or the app's key drawer).
 
 On first launch macOS asks for Microphone, Accessibility and Screen Recording. The build is
-signed ad hoc, so macOS asks again after each rebuild; a signing identity named
-"Splash Skydive Dev" in the keychain, if there is one, is used instead and keeps the grants.
+signed ad hoc, so **every rebuild is a new app to macOS**: the old switches in System
+Settings stay on but no longer apply. Remove the app from each list (the minus button) and
+let it ask again, or run `tccutil reset All ai.inco.splash-skydive` first. A signing identity
+named "Splash Skydive Dev" in the keychain, if there is one, is used instead and keeps the
+grants across rebuilds.
 
 Logs: `~/Library/Logs/Splash-Skydive/brain.log`. Settings and the key:
 `~/Library/Application Support/Splash-Skydive/`.
+
+## The engine
+
+`miniskydive/brain.py` starts it; the code is `skydive_agent/` (MiniSkydive's package, changed
+in place). Two models share one conversation that only grows:
+
+- **Local Qwen4** (this branch's Splash) acts: no thinking, one screenshot per step.
+- **Kimi Pro Fast** (Inco) verifies every task that touched the screen and plans the ones the
+  local model hands over (`escalate`) or gets wrong; it is sent the newest three screenshots.
+
+What makes it quick and right, each measured on this Mac:
+
+| Change | Effect |
+|---|---|
+| Coordinates normalized 0..1000, not pixels | the local model's clicks: 22/24 on Finder against 6/24; 15/24 on a web page against 1/24 |
+| `click_text "label"` through Accessibility | lands exactly; the fast turn asks for it before `click X Y` |
+| `select_tab N` / `close_tab N` and a `State:` line (front app, numbered tabs, windows) | "close the previous tab" in one step |
+| Screenshots 1024 wide | 0.6 s to the first token against 0.9 s at 1280 |
+| The screen is put into the model's cache when speech starts (`prime_frame`) | first token 0.2 s after the words arrive, against 0.75-1.1 s |
+| The post-action screenshot is taken when the screen is still | no more repeating an action because the page had not loaded |
+| `done "sentence"` is the reply | one model round and one verifier round fewer per task |
+| Typing clears modifier keys | text typed after a shortcut no longer becomes shortcuts |
+
+**Voice.** A sentence said on request (Settings > General > Whose voice > Calibrate) sets the
+user's level; an utterance under 30% of it is dropped before it is transcribed, and partial
+transcripts of such a voice start nothing. The microphone then runs without automatic gain,
+so that loudness means distance. Speech that asks for nothing gets no reply (`noop`). A
+sentence continued within 1.6 s of a pause is joined to what came before.
+
+**Tests without a microphone or keyboard**: `POST /v1/app/text {"text": ...}` sends a request
+through the connected app's session; `POST /v1/app/audio` plays 24 kHz PCM into it as speech
+(`?gain=0.15` for a voice across the room).
 
 ## Baseline
 

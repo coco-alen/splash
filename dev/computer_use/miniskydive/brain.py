@@ -511,11 +511,9 @@ def main(argv=None) -> int:
     parser.add_argument("--fast", default=os.environ.get("SKYDIVE_MODEL") or "auto",
                         help="local, or an Inco model (default: local if this branch's "
                         "Splash server is up, else Kimi)")
-    parser.add_argument("--stock", action="store_true", help="MiniSkydive's prompt and turns "
-                        "untouched: without the State line and the rules on scope")
-    parser.add_argument("--slow", default="auto", help="the verifier and planner's model "
-                        "(default: Kimi if there is an Inco key, else --fast's)")
-    parser.add_argument("--port", type=int, default=8790)
+    parser.add_argument("--stock", action="store_true", help="without the State line, the "
+                        "tab and label commands, normalized coordinates and settled "
+                        "screenshots (the prompt in skydive_agent is ours either way)")
     parser.add_argument("--guarded", action="store_true", help="cu's guard in front of each "
                         "action, masked screenshots for a hosted model, and no shell tool "
                         "(default: MiniSkydive as it ships)")
