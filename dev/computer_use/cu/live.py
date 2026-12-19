@@ -547,6 +547,9 @@ def main(argv=None):
                         "%(default)s; deepseek-v4.1-flash:fast is the other). It is sent "
                         "screenshots of the app in front, never of mail, messages, notes, "
                         "photos or password apps. Needs the Inco key")
+    p.add_argument("--executor-thinking", action=argparse.BooleanOptionalAction,
+                   help="let the hosted model think before its lines (default: on for "
+                        "Kimi, off for DeepSeek)")
     p.add_argument("--local", action="store_true",
                    help="the local model carries out the requests: nothing leaves the Mac")
     p.add_argument("--allow", action="append", default=[], metavar="APP",
@@ -661,7 +664,11 @@ def main(argv=None):
             sys.exit("The :xfast models are not used; pass a :fast one.")
         live.executor = Client(None, None, 400, url="https://api.inco.ai/v1", api_key=key,
                                model=args.executor, timeout=60)
-        live.executor_extra = {"thinking": {"type": "disabled"}}
+        # Kimi thinks briefly before its lines (with thinking off it at times wrote the
+        # reasoning out instead of lines); DeepSeek Fast answers at once.
+        live.executor_extra = {} if args.executor_thinking or (
+            args.executor_thinking is None and "kimi" in args.executor) \
+            else {"thinking": {"type": "disabled"}}
         run.meta["executor"] = args.executor
         run._write_meta()
         print(f"Executor: {args.executor} on Inco. It is sent screenshots of the app in "

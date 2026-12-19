@@ -883,8 +883,10 @@ class LineAgent(PlanAgent):
                 nudges += 1  # a refusal that taught the way costs no turn of the task's
                 steer_free += 1
             prose = MARKER.split(content)[0].strip()
+            # (a short answer, that is: Kimi with thinking off once wrote its reasoning out,
+            # 600 characters of "I need respond to latest user...", and it was the reply)
             if not ran and ending is None and prose and self.conversational and \
-                    not any((parse(re.sub(r"^\d+\.\s*", "", h.split(" -> ")[0])) or ("",))[0]
+                    len(prose) <= 240 and not any((parse(re.sub(r"^\d+\.\s*", "", h.split(" -> ")[0])) or ("",))[0]
                             not in ("done", "look", "read", "expect", "help", "fail", "say",
                                     "wait") for h in history):
                 # Spoken to, it answered in words and has done nothing: that is its reply

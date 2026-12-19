@@ -44,6 +44,7 @@ class RemoteSession:
 
     def __init__(self, client, messages, **extra):
         self.client, self.extra = client, extra
+        self.max_tokens = 400 if extra.get("thinking") else 2000  # thinking counts in it
         self.messages = list(messages)
         self._lock = threading.Lock()
 
@@ -81,7 +82,7 @@ class RemoteSession:
 
     def stream(self, on_text, **fields):
         body = {"model": self.client.model, "messages": self._body(), "stream": True,
-                "temperature": 0, "max_tokens": fields.get("max_tokens", 400),
+                "temperature": 0, "max_tokens": fields.get("max_tokens", self.max_tokens),
                 "stream_options": {"include_usage": True}, **self.extra}
         start, content, usage, finished = time.monotonic(), [], {}, True
         for attempt in range(3):

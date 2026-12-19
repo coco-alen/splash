@@ -271,6 +271,40 @@ large), and 1 of 9 was not found and went to the local model for a point (2 s).
 Push-to-talk: the key is now read three ways, a voice with the key up prints a hint, and
 `cu live --test-key` shows what is seen; why the user's key was not seen is not known.
 
+## What was done and where things stand, for the model (2026-12-18, late)
+
+The user's case: asked to close "the previous (stalled) page", the agent quit the browser
+and opened the site in Safari. The hosted model kept nothing between requests (a new
+conversation each time, with only the user's words and "done"), and saw no state beyond the
+screenshot. Now, for every app alike:
+
+- **The session so far** goes with each request: per request the user's words, every line
+  run with its result, and how it ended (`Live._account`, the last six).
+- **The state** goes with each screenshot (`desktop.app_state`): the front window's tabs by
+  title with the current one marked (any app with a tab bar), how many windows the app has,
+  and for the local model the other open apps.
+- **No more than asked**: the prompt says to stay in the app, window and tab in use and
+  that closing one thing is cmd+w on it; `key cmd+q` is refused unless the request says to
+  quit. "The previous" is defined as the one before the current one.
+- **The hosted model's own `done` stands.** The end check (the small local model, one
+  screenshot, no history) called "close the previous page" unfinished, and the model, told
+  so, closed a second tab and then one in another app.
+- Prose longer than 240 characters is not taken for a spoken reply.
+
+Scenario, typed, on the screen (Edge: Wikipedia, search, a new tab, "Close the previous
+page."; Finder: Documents, a new tab with Downloads, "Close the previous tab."), end state
+read back through Accessibility:
+
+| executor | requests right | time for the 7 |
+|---|---|---|
+| kimi-k3.1-pro:fast, thinking off | 7/7, then 6/7 (wrote its reasoning as the reply once) | 71 s, 50 s |
+| kimi-k3.1-pro:fast, thinking on (now the default) | 7/7 | 71 s |
+| deepseek-v4.1-flash:fast, before the changes above | wrong on both "close the previous" | 63 s |
+| deepseek-v4.1-flash:fast, after | end state right, but it closed both Edge tabs and reopened one; said the wrong tab's name; left Wikipedia for a search engine | 55 s |
+
+Kimi Pro Fast is the default executor (`--executor deepseek-v4.1-flash:fast` for the other).
+Not reproduced: Edge's address completion keeping text from being typed.
+
 ## What step B's second half can save (sized on v14b, 15/15 in 304 s)
 
 Between turns that run spent 81 s: building the frame 16 s, settling 24 s, waiting for
