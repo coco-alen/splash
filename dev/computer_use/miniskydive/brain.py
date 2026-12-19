@@ -470,7 +470,7 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
         # The local model places a point well only in normalized coordinates (22/24 against
         # 6/24 in pixels, on Finder); a 1024-wide frame costs it 0.6 s where 1280 costs 0.9.
         agent.coord_space, agent.reflect_mode, agent.watch_max_edge = "normalized", "auto", 1024
-        agent.post_action_settle_ms = 100  # then until the screen is still (direct_frame)
+        agent.post_action_settle_ms = 60  # then until the screen is still (direct_frame)
         from cu import capture
         capture.EXCLUDE.add("ai.inco.splash-skydive")  # its own bar is not what the user works on
         SkyDiveRuntime.direct_frame = staticmethod(frames(False, agent.watch_max_edge,

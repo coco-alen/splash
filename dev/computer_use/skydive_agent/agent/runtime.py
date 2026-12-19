@@ -98,6 +98,7 @@ class SkyDiveRuntime:
         self.voice = VoiceCalibration(_Path(self.cfg.context.runs_dir) / "voice.json")
         self._latest_frame: ScreenFrame | None = None
         self._seen_frame: ScreenFrame | None = None  # the newest screenshot in the model's history
+        self._priming: bool = False
         self._initial_frame_recorded: bool = False
         self._frame_seq: int = getattr(self.history, "last_frame_seq", 0)
         if self.cfg.context.restore_recent_memory and hasattr(self.history, "build_startup_digest"):
@@ -496,7 +497,7 @@ class SkyDiveRuntime:
                         moved = await asyncio.to_thread(self._visual_diff_ratio, prev.jpeg_bytes, cand.jpeg_bytes)
                         if moved < 0.003:
                             still_since = still_since or now
-                            if now - still_since >= 0.2:
+                            if now - still_since >= 0.12:
                                 prev = cand
                                 break
                         else:
@@ -593,6 +594,49 @@ class SkyDiveRuntime:
                     info = await self.submit_text(asr_ev.text, source="voice", wait=False)
                     triggered.append({"text": asr_ev.text, **info})
         return triggered
+
+    async def prime_frame(self) -> bool:
+        """The screen as it is now, put into the model's history and its KV cache while the
+        user is still speaking: the request that follows then costs only its words (about
+        0.2 s to the first token on the local model, against 0.7-1.1 s with a new image).
+        Does nothing while a task runs, or when the model has already seen this screen."""
+        if not self.is_idle or self._priming:
+            return False
+        grab = SkyDiveRuntime.direct_frame or self._frame_provider
+        if grab is None:
+            return False
+        self._priming = True
+        try:
+            cand = await asyncio.to_thread(grab, self._frame_seq + 1)
+            if cand is None or not self.is_idle:
+                return False
+            if (
+                self._seen_frame is not None and self.memory.has_frame(self._seen_frame.seq)
+                and await asyncio.to_thread(self._visual_diff_ratio, self._seen_frame.jpeg_bytes, cand.jpeg_bytes) < 0.012
+            ):
+                frame = self._seen_frame  # still current: only make sure it is cached
+            else:
+                frame = self._store_captured_frame(cand, "live")
+                if not self.is_idle:
+                    return False
+                self.memory.append_user(
+                    f"[LIVE SCREEN] Timestamp: {format_ts()}\nThe screen at this moment (seq={frame.seq}); the user is starting to speak.",
+                    frame=frame,
+                    tag="live_frame",
+                )
+                self.memory.append_assistant("noop", tag="live_frame_ack")
+                self._seen_frame = frame
+                self._last_visual_seq_seen = frame.seq
+            if hasattr(self.llm, "prefill_cache"):
+                t0 = time.perf_counter()
+                await self.llm.prefill_cache(self.memory.messages())  # type: ignore[attr-defined]
+                print(f"[PRIME] screen seq={frame.seq} in the model's cache ({(time.perf_counter() - t0) * 1000:.0f} ms)", flush=True)
+            return True
+        except Exception as exc:
+            print(f"[PRIME] failed: {exc}", flush=True)
+            return False
+        finally:
+            self._priming = False
 
     def set_soft_pause(self, paused: bool) -> None:
         """Pause/resume action dispatch immediately when user starts speaking (barge-in) without losing KV cache."""
@@ -992,6 +1036,10 @@ class SkyDiveRuntime:
         # The screen as the model last saw it (the live watch feeds it every change): when the
         # screen has not changed since, that screenshot is not sent again, and the first
         # action costs only the request's words (0.1-0.2 s to first token against 0.6-0.9 s).
+        for _ in range(40):  # a priming under way (at most ~1 s): its frame is this request's
+            if not self._priming:
+                break
+            await asyncio.sleep(0.025)
         frame_seen = False
         if (
             not instant_clear and not proactive_watch and not early_partial

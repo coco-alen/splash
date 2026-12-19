@@ -1020,6 +1020,8 @@ class SkydiveAppSession:
                         self._cancel_partial_asr()
                         print(f"[VAD] speech_start prob={ev.speech_prob}", flush=True)
                         self._speech_started_at = time.monotonic()
+                        if self.runtime.is_idle:  # the screen into the model while the user speaks
+                            asyncio.create_task(self.runtime.prime_frame())
                         # Instantly soft-pause pending GUI clicks (both user tasks and proactive screen watch!)
                         if self.runtime._state in ("running", "watching"):
                             self.runtime.set_soft_pause(True)
