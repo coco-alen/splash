@@ -126,6 +126,16 @@ Measured with synthesized speech through the app: open or switch app 1.2-1.9 s a
 request is recognized, tab switch 2.9 s, page top/bottom 3.6 s, Finder folder 4.7 s, new tab
 plus folder 6-8 s, three-part requests 11-12 s.
 
+Later additions to the same end. A menu command or a window shortcut (cmd+w, cmd+n) is
+confirmed when the app's windows, its front window's title or its tabs change. After the one
+confirmed action of a one-thing request, the reply is asked of the local model in text alone
+(no new screenshot). A "done" with nothing done goes back to the local model once before the
+verifier is asked. A menu or item not found is answered with the names the app really has.
+An action under way when a two-half sentence restarts the request is finished and carried
+into the restart (it used to be done twice). Synthesized speech through the app: open app
+1.5-2.2 s, tab or page requests 2.2-3.6 s, close window 3.5 s, Finder folder 4.4 s, Back
+4.9 s, new window 6.2 s.
+
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
 
