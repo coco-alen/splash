@@ -148,6 +148,16 @@ def type_keys(text: str) -> None:
         time.sleep(0.008)
 
 
+def menu_bar() -> list[str]:
+    """The front app's menus, as its menu bar names them."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr
+    bar = _attr(AX.AXUIElementCreateApplication(front_app()[1]), "AXMenuBar")
+    names = [str(_attr(item, "AXTitle") or "") for item in (_attr(bar, "AXChildren") or [])] if bar is not None else []
+    return [n for n in names if n and n != "Apple"]
+
+
 AT_EDGE_DIFF = [0.0]
 
 
@@ -824,9 +834,14 @@ def with_state():
                     # command (three model turns for it, one for each click and one to say so,
                     # were most of a Finder request's time)
                     error = None
-                    for label in cmd.args.get("path") or []:
+                    for depth, label in enumerate(cmd.args.get("path") or []):
                         error = click_text(str(label))
                         if error:
+                            if depth == 0:  # (the menus are named as this system shows them)
+                                names = menu_bar()
+                                if names:
+                                    error = (f"the menu bar has no {str(label)!r}: its menus are "
+                                             + ", ".join(names) + ". Use these names as written")
                             break
                         time.sleep(0.15)
                     if error is None:
