@@ -852,8 +852,8 @@ def with_state():
                             was = next((t for t in reversed(trail) if t != now and t in titles), None)
                             kind = "verified-current" if before[n - 1][2] else (
                                 "verified-previous" if was is not None and before[n - 1][1] == was
-                                else f"verified-tab{n}")  # (settles it when the tab was named by number)
-                            note = f"{kind}: the tab {before[n - 1][1][:40]!r} is closed"
+                                else "verified-tab")  # (settles it when the tab was named by number)
+                            note = f"{kind}: the tab {before[n - 1][1][:40]!r} is closed [tab {n}]"
                 if error is None and note:
                     return ActionResult(command=cmd, ok=True, note=note,
                                         elapsed_ms=(time.perf_counter() - start) * 1000)

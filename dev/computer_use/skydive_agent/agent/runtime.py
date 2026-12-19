@@ -661,9 +661,9 @@ class SkyDiveRuntime:
     @staticmethod
     def _numbered(goal: str, note: str) -> bool:
         """The request names a tab by its number ("第二个标签页", "tab 2", "the second tab")
-        and the note ("verified-tab2: ...") is about that one."""
+        and the note ("...: the tab 'X' is closed [tab 2]") is about that one."""
         import re as _re
-        m = _re.match(r"verified-tab(\d+):", note)
+        m = _re.search(r"\[tab (\d+)\]$", note)
         if not m:
             return False
         n = int(m.group(1))
@@ -1770,7 +1770,7 @@ class SkyDiveRuntime:
                     if r.note.startswith("verified:")
                     or (r.note.startswith("verified-current:") and self._this_one(goal))
                     or (r.note.startswith("verified-previous:") and self._previous_one(goal))
-                    or (r.note.startswith("verified-tab") and self._numbered(goal, r.note))
+                    or (r.note.startswith(("verified-tab", "verified-current", "verified-previous")) and self._numbered(goal, r.note))
                 )
                 if had_gui_action and not is_pure_wait and self.cfg.agent.post_action_settle_ms > 0 and not self.cfg.agent.dry_run:
                     await asyncio.sleep(self.cfg.agent.post_action_settle_ms / 1000.0)
@@ -1841,7 +1841,7 @@ class SkyDiveRuntime:
                         r.note.startswith("verified:")
                         or (r.note.startswith("verified-current:") and self._this_one(goal))
                         or (r.note.startswith("verified-previous:") and self._previous_one(goal))
-                    or (r.note.startswith("verified-tab") and self._numbered(goal, r.note))
+                    or (r.note.startswith(("verified-tab", "verified-current", "verified-previous")) and self._numbered(goal, r.note))
                         for r in step_results
                     )
                     # the task's first action, whichever step it came in
@@ -1904,7 +1904,7 @@ class SkyDiveRuntime:
                 self._early_done = None
                 if (early and time.monotonic() - early[0] < 12.0 and early[2].startswith("verified:")
                         and source in ("voice", "text", "ws_text") and not proactive_watch
-                        and not task_gui_verbs):
+                        and not task_gui_verbs and self._one_thing(goal)):
                     # the request's one action was taken while it was being spoken (an app or a
                     # site opened at once), outside this task's own steps
                     task_gui_verbs.append(early[1])
