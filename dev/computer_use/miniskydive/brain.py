@@ -475,7 +475,11 @@ def main(argv=None) -> int:
 
     import ApplicationServices
     if not ApplicationServices.AXIsProcessTrusted():
-        sys.exit("This needs Accessibility permission for the app running this terminal.")
+        if args.mode == "say":
+            sys.exit("This needs Accessibility permission for the app running this terminal.")
+        # Started by the app before it has been granted Accessibility: serve anyway (the
+        # app shows what to grant); the State line and tab commands work once it is.
+        print("No Accessibility permission yet: grant it to Splash Skydive.", flush=True)
     # On the seven-request scenario (LIVE.md): local fast + Kimi verifying was right on all
     # seven at 1.7 s a step; Kimi alone the same at 3 s a step; local alone missed one.
     if args.fast == "auto":
