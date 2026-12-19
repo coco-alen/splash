@@ -51,6 +51,7 @@ _FAST_OUTPUT = (
     "of screen overlay lines followed by done, or reply with `say \"...\"` + `done`. "
     "To click anything that shows text or has a name (a button, link, tab, sidebar or menu item, a field by its placeholder), "
     "use `click_text \"that text\"`: it lands exactly, where `click X Y` often misses; keep `click X Y` for bare icons and empty areas. "
+    "For a command in the app's menu bar use `menu \"Menu\" \"Item\"` (in Finder a folder is `menu \"Go\" \"Downloads\"`). "
     "To write into a search box or a form field use `type_in N \"text\"` with the field's number from the State line, not a click and `type`; to search or submit at once write `type_in N \"text\" enter`. "
     "When this turn's action is all the request needs, end the same turn with "
     "`done \"what was done, in one short sentence\"`: the result is checked before the user is told, so do not wait a turn to say it. "
@@ -1494,7 +1495,7 @@ class SkyDiveRuntime:
                             continue
                         changed = any(
                             r.ok and (
-                                r.command.verb in ("open_app", "open_url", "close_tab", "select_tab")
+                                r.command.verb in ("open_app", "open_url", "close_tab", "select_tab", "menu")
                                 or (r.command.verb == "type_in" and r.command.args.get("enter"))
                                 or (r.command.verb in ("press", "hotkey") and [str(k).lower() for k in r.command.args.get("keys") or []] in (["enter"], ["return"]))
                             )
@@ -1823,7 +1824,7 @@ class SkyDiveRuntime:
                     and not proactive_watch and not early_partial
                     and all(r.ok for r in step_results)
                     and all(
-                        r.command.verb in ("open_app", "open_url", "close_tab", "select_tab", "type_in", "press", "scroll", "say")
+                        r.command.verb in ("open_app", "open_url", "close_tab", "select_tab", "type_in", "press", "scroll", "say", "menu")
                         for r in step_results
                     )
                 )

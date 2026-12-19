@@ -609,6 +609,11 @@ def with_state():
         if label:  # (`click "label"` with no coordinates is the same thing)
             return [ActionCommand(verb="click_text", args={"text": label.group(1)},
                                   raw=f'click_text "{label.group(1)}"')]
+        path = re.match(r"menu\s+(.+)$", line, re.S)
+        if path:
+            labels = re.findall(r"[\"“']([^\"”']+)[\"”']", path.group(1))
+            if len(labels) >= 2:
+                return [ActionCommand(verb="menu", args={"path": labels}, raw=line)]
         field = re.match(r"type_in\s+\"?(\d+)\"?\s+[\"“'](.*)[\"”']\s*(enter|return|submit)?\s*$",
                          line, re.S | re.I)
         if field:
@@ -714,12 +719,24 @@ def with_state():
                     if proof:
                         result = dataclasses.replace(result, note=proof)
                 return result
-            if cmd.verb not in ("select_tab", "close_tab", "click_text", "type_in"):
+            if cmd.verb not in ("select_tab", "close_tab", "click_text", "type_in", "menu"):
                 return await execute(self, cmd, frame)
             start = time.perf_counter()
             try:
                 note = ""
-                if cmd.verb == "click_text":
+                if cmd.verb == "menu":
+                    # menu "Go" "Downloads": the menu bar's item, then the item in it, as one
+                    # command (three model turns for it, one for each click and one to say so,
+                    # were most of a Finder request's time)
+                    error = None
+                    for label in cmd.args.get("path") or []:
+                        error = click_text(str(label))
+                        if error:
+                            break
+                        time.sleep(0.15)
+                    if error is None:
+                        note = await asyncio.to_thread(shown, str(cmd.args["path"][-1]))
+                elif cmd.verb == "click_text":
                     error = click_text(str(cmd.args.get("text", "")))
                     if error is None and LAST_CLICK[0] != "AXMenuBarItem":  # (a menu opening shows nothing yet)
                         note = await asyncio.to_thread(shown, str(cmd.args.get("text", "")))
