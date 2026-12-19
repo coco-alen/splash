@@ -652,7 +652,8 @@ class SkyDiveRuntime:
         text = goal.strip().rstrip("。.!！?？ ")
         # ("在这里，新开一个标签页": a place or an address to the assistant before the first
         # comma is not a part of its own)
-        text = _re.sub(r"^\s*(在这里|在这儿|这里|这儿|现在|请|麻烦你?|帮我|here|in here|now|please|ok|okay)\s*[,，、]\s*", "", text, flags=_re.IGNORECASE)
+        text = _re.sub(r"^\s*(在这里|在这儿|这里|这儿|现在|请|麻烦你?|帮我|(?:再|请|帮我)?(?:算|看|查|搜)一下|here|in here|now|please|ok|okay)\s*[,，、]\s*", "", text, flags=_re.IGNORECASE)
+        text = _re.sub(r"^\s*再", "", text)  # ("再算一下…": again, not "and then")
         return 1 + len(_re.findall(r"[,，;；、]|。|\b(?:and|then|after that|also)\b|然后|并且|接着|之后|同时|还有|顺便|再", text, _re.IGNORECASE))
 
     @staticmethod
