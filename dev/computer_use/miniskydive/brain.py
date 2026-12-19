@@ -111,7 +111,7 @@ def tab_command(verb: str, n: int) -> str | None:
         AX.AXUIElementPerformAction(tabs[n - 1][0], "AXPress")
         time.sleep(0.25)
     if verb == "close_tab":
-        control.key("cmd+w")
+        control.key("cmd+w", strict=False)  # (strict is the suite's sandbox rule)
         time.sleep(0.3)
         back = current if current < n else current - 1
         tabs = front_tabs()
@@ -124,7 +124,10 @@ def tab_command(verb: str, n: int) -> str | None:
 def state_line() -> str:
     from cu.desktop import app_state
     try:
-        return f"State: {guard.frontmost()[0]} is in front{app_state()}."
+        state = app_state()
+        hint = " To switch to or close a tab: `select_tab N` / `close_tab N`." \
+            if "Tabs of the front" in state else ""
+        return f"State: {guard.frontmost()[0]} is in front{state}.{hint}"
     except Exception:
         return ""
 
@@ -170,6 +173,7 @@ def with_state():
     consume = LineActionParser._consume_line
 
     def consume_line(self, line):
+        line = re.sub(r"\s*</?(tool_call|tool_response|think)\b.*$", "", line)  # stray tags
         tab = re.match(r"\s*(select_tab|close_tab)\s+(\d+)\s*$", line)
         if tab:
             return [ActionCommand(verb=tab.group(1), args={"n": int(tab.group(2))},
