@@ -647,6 +647,9 @@ class SkyDiveRuntime:
         """How many things a request asks for, by its commas and joining words."""
         import re as _re
         text = goal.strip().rstrip("。.!！?？ ")
+        # ("在这里，新开一个标签页": a place or an address to the assistant before the first
+        # comma is not a part of its own)
+        text = _re.sub(r"^\s*(在这里|在这儿|这里|这儿|现在|请|麻烦你?|帮我|here|in here|now|please|ok|okay)\s*[,，、]\s*", "", text, flags=_re.IGNORECASE)
         return 1 + len(_re.findall(r"[,，;；、]|。|\b(?:and|then|after that|also)\b|然后|并且|接着|之后|同时|还有|顺便|再", text, _re.IGNORECASE))
 
     @staticmethod
@@ -1232,6 +1235,7 @@ class SkyDiveRuntime:
         claim_unchecked = False  # the fast model said "done" having done nothing: to be checked
         last_shortcut = ""  # the command-key shortcut pressed last in this task
         last_proven = False  # the task's latest action was confirmed by the system
+        all_proven = True  # ... and so was every action before it
 
         async def _reply_now(text: str, at_step: int) -> None:
             cmd = ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"')
@@ -1739,6 +1743,8 @@ class SkyDiveRuntime:
                 ]
                 if acted_now:
                     last_proven = acted_now[-1].note.startswith("verified:")
+                    all_proven = all_proven and all(
+                        (a.note or "").startswith("verified") for a in acted_now)
                 task_proof.extend(
                     r.note for r in step_results
                     if r.note.startswith("verified:")
@@ -1887,6 +1893,7 @@ class SkyDiveRuntime:
                     # (an app merely opened is the first half of such a request, not its end)
                     and not (len(task_gui_verbs) == 1 and task_gui_verbs[0] in ("open_app", "open_url"))
                     and last_proven
+                    and all_proven
                     and source in ("voice", "text", "ws_text")
                     and self._parts(goal) <= 2
                     and not any(not r.ok for r in burst_action_results)

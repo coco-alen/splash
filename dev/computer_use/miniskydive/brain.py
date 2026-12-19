@@ -688,11 +688,26 @@ def with_state():
                     # Downloads: it is Desktop), and each wrong one cost a round with the
                     # verifier. The Go menu names the folder.
                     return ActionResult(command=cmd, ok=False, elapsed_ms=0.0, error=(
-                        f"{combo} is not used here: to show a folder in Finder, `click_text \"Go\"` "
-                        "and then `click_text` the folder's name in that menu"))
+                        f"{combo} is not used here: to show a folder in Finder, `menu \"Go\" \"Downloads\"` "
+                        "(the folder's name as the Go menu shows it)"))
                 # Keys are pressed from here (cu.control): through the app the same shortcut
                 # had no effect in Finder, four times out of four.
                 try:
+                    if combo == "cmd+t":
+                        # A new tab is confirmed by the count of tabs (and waited for: the
+                        # next action then finds it there)
+                        before = len(front_tabs())
+                        start = time.perf_counter()
+                        press_keys(combo)
+                        note = ""
+                        for _ in range(12):
+                            time.sleep(0.08)
+                            now = len(front_tabs())
+                            if now > before or (before == 0 and now >= 2):
+                                note = f"verified: a new tab is open and current ({now} tabs now)"
+                                break
+                        return ActionResult(command=cmd, ok=True, note=note,
+                                            elapsed_ms=(time.perf_counter() - start) * 1000.0)
                     press_keys(combo)
                     return ActionResult(command=cmd, ok=True, elapsed_ms=30.0)
                 except Exception:
