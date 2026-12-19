@@ -707,6 +707,11 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
         # after five without `done` the planner takes over with exact commands.
         agent.fast_burst_max_steps = 5
         agent.speculate_on_speech = True  # (see SkyDiveRuntime.speculate)
+        # The live watch asks the local model about every change of the screen: with one
+        # lane, that stood in the way of the user's own request (1.9 s to prime instead of
+        # 0.7). It looks less often, and only at larger changes.
+        agent.watch_min_interval_s, agent.watch_min_change_ratio = 2.0, 0.06
+        agent.watch_post_action_cooldown_s = 2.5
         from cu import capture
         capture.EXCLUDE.add("ai.inco.splash-skydive")  # its own bar is not what the user works on
         SkyDiveRuntime.direct_frame = staticmethod(frames(False, agent.watch_max_edge,

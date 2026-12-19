@@ -639,7 +639,13 @@ class SkyDiveRuntime:
         first step is already written and runs at once; otherwise this is dropped. Needs the
         screen primed (`prime_frame`), so that the words are all the model has to read."""
         key = self._spoken(text)
-        if not key or not self.is_idle or self._priming:
+        if not key or not self.is_idle:
+            return False
+        for _ in range(60):  # the screen is still going into the cache: a moment, then think
+            if not self._priming:
+                break
+            await asyncio.sleep(0.025)
+        if self._priming or not self.is_idle:
             return False
         if self._spec is not None and self._spec["key"] == key:
             return True
@@ -2109,6 +2115,14 @@ class SkyDiveRuntime:
                 self.last_action_finished_at = time.monotonic()
             self.last_task_acted = bool(task_gui_verbs) or said_in_task
             self._state = "idle"
+            if acted_any and not early_partial and not self._cancel_event.is_set():
+                # The screen as the task left it goes into the cache now, not when the user
+                # next opens their mouth: a short request was over before that had finished.
+                async def _prime_after() -> None:
+                    await asyncio.sleep(0.05)
+                    if self.is_idle:
+                        await self.prime_frame()
+                asyncio.create_task(_prime_after())
             self._current_goal = None
             queued = self._pending_partial_text
             if early_partial and queued and not self._cancel_event.is_set():
