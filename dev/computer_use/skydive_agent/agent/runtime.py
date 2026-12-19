@@ -1883,7 +1883,9 @@ class SkyDiveRuntime:
                     # of at most two parts ("open Finder, show Documents": Go, then Documents,
                     # and the window is titled Documents)
                     self.cfg.agent.reflect_mode.lower() == "auto"
-                    and 2 <= len(task_gui_verbs) <= 3
+                    and 1 <= len(task_gui_verbs) <= 3
+                    # (an app merely opened is the first half of such a request, not its end)
+                    and not (len(task_gui_verbs) == 1 and task_gui_verbs[0] in ("open_app", "open_url"))
                     and last_proven
                     and source in ("voice", "text", "ws_text")
                     and self._parts(goal) <= 2
