@@ -134,16 +134,16 @@ private final class StatusOrb: CALayer {
         check.isHidden = !done
         if done {
             removeAnimation(forKey: "breathing")
-            sphere.colors = [0x78EDD0, 0x38CFA1, 0x1EBA8C, 0x139770].map(rgb)
-            shadowColor = rgb(0x38CFA1)
+            sphere.colors = [0xC9E0D2, 0x7DB89A, 0x5A9678, 0x46795F].map(rgb)
+            shadowColor = rgb(0x5A9678)
             let trace = CABasicAnimation(keyPath: "strokeEnd")
             trace.fromValue = 0
             trace.toValue = 1
             trace.duration = 0.28
             check.add(trace, forKey: "trace")
         } else {
-            sphere.colors = [0xEAFFFF, 0x70D9FF, 0x888AFF, 0xFF9989].map(rgb)
-            shadowColor = rgb(0x74BDFF)
+            sphere.colors = [0xFFE2D6, 0xFFBCAE, 0xF88C73, 0xE8694C].map(rgb)
+            shadowColor = rgb(0xF88C73)
             let pulse = CABasicAnimation(keyPath: "transform.scale")
             pulse.fromValue = 0.88
             pulse.toValue = 1.07

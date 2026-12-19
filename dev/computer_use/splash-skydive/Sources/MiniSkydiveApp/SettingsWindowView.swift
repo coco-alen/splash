@@ -14,10 +14,10 @@ struct SettingsWindowView: View {
         var id: String { rawValue }
         var icon: (String, Color) {
             switch self {
-            case .api: return ("key.horizontal.fill", MSDesign.sky)
-            case .general: return ("gearshape.fill", .gray)
+            case .api: return ("key.horizontal.fill", MSDesign.coral)
+            case .general: return ("gearshape.fill", MSDesign.ink2)
             case .permissions: return ("lock.fill", MSDesign.emerald)
-            case .shortcuts: return ("command", .gray)
+            case .shortcuts: return ("command", MSDesign.ink2)
             }
         }
     }
@@ -118,7 +118,7 @@ struct SettingsWindowView: View {
                 HStack {
                     if let banner = vm.configBanner {
                         Text(banner)
-                            .foregroundStyle(banner.hasPrefix("Saved") ? .green : .red)
+                            .foregroundStyle(banner.hasPrefix("Saved") ? MSDesign.emerald : MSDesign.rose)
                     }
                     Spacer()
                     Button(vm.isSavingConfig ? "Applying…" : "Save & Apply") {
@@ -240,7 +240,7 @@ struct SettingsWindowView: View {
             Spacer()
             if granted {
                 Label("Granted", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(MSDesign.emerald)
             } else {
                 Button("Grant…", action: action)
                     .buttonStyle(.borderedProminent)

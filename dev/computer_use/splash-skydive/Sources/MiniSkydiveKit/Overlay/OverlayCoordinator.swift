@@ -160,7 +160,7 @@ public final class OverlayController {
         ring.position = CGPoint(x: localX, y: localY)
         ring.path = CGPath(ellipseIn: ring.bounds, transform: nil)
         ring.fillColor = nil
-        ring.strokeColor = NSColor(hex: 0x22D3EE).cgColor
+        ring.strokeColor = NSColor(hex: 0xF88C73).cgColor  // Inco's coral
         ring.lineWidth = 2.2
         rootLayer.addSublayer(ring)
 
