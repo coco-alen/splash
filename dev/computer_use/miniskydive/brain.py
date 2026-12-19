@@ -649,6 +649,16 @@ def with_state():
         #   <tool_call> / <function=open_url "https://www.google.com"> / </function> / </tool_call>
         # The command is inside the function tag; the other tags are dropped. ("Open Google"
         # once took eleven seconds because that turn was read as empty.)
+        # ... and now and then answers in the planner's form (it sees the planner's JSON in the
+        # history): {"task_completed": false, ..., "next_action_plan": "select_tab 1, then ..."}.
+        # The plan's first command is the command ("switch to the first tab" took 6.6 s
+        # because that turn was read as empty and the planner was asked).
+        planned = re.match(r'\s*"next_action_plan"\s*:\s*"(.*?)"?\s*,?\s*}?\s*$', line)
+        if planned:
+            first = re.split(r",\s*then\b|;|\\n|，然后|。|\bthen\b", planned.group(1).replace('\\"', '"'))[0]
+            line = re.sub(r"^\s*(?:\d+[.)]\s*)?(?:execute|run|emit)?\s*", "", first, flags=re.I)
+        elif re.match(r'\s*[{}]\s*$|\s*"(task_completed|should_continue)"\s*:', line):
+            return []
         wrapped = re.match(r"\s*<function=(.+?)>?\s*$", line)
         if wrapped:
             line = wrapped.group(1)
