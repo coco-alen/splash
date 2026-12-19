@@ -655,7 +655,10 @@ class SkyDiveRuntime:
         # comma is not a part of its own)
         text = _re.sub(r"^\s*(在这里|在这儿|这里|这儿|现在|请|麻烦你?|帮我|(?:再|请|帮我)?(?:算|看|查|搜)一下|here|in here|now|please|ok|okay)\s*[,，、]\s*", "", text, flags=_re.IGNORECASE)
         text = _re.sub(r"^\s*再", "", text)  # ("再算一下…": again, not "and then")
-        return 1 + len(_re.findall(r"[,，;；、]|。|\b(?:and|then|after that|also)\b|然后|并且|接着|之后|同时|还有|顺便|再", text, _re.IGNORECASE))
+        # (a joining word right after a comma or a full stop is the same joint, not another:
+        # "搜索上海。 然后往下滚动" is two parts there, not three)
+        joint = r"(?:[,，;；、]|。|\b(?:and|then|after that|also)\b|然后|并且|接着|之后|同时|还有|顺便|再)"
+        return 1 + len(_re.findall(rf"{joint}(?:\s*{joint})*", text, _re.IGNORECASE))
 
     @staticmethod
     def _several(goal: str) -> bool:
@@ -2419,7 +2422,9 @@ class SkyDiveRuntime:
                 })
 
                 only_reply = re.fullmatch(
-                    r"\s*(?:\d+[.)]\s*)?`?(?:done|say)\s+[\"“](.+?)[\"”]`?\s*[.。]?\s*",
+                    # `say "…"` or `done "…"`, alone or as `say "…" then done "…"`
+                    r"\s*(?:\d+[.)]\s*)?`?(?:done|say)\s+[\"“](.+?)[\"”]`?"
+                    r"(?:[\s,，;；。.]*(?:then|and|and then|然后|并|再|\d+[.)])?\s*`?done(?:\s+[\"“][^\"”]*[\"”])?`?)?\s*[.。]?\s*",
                     decision.next_action_plan or "", re.S)
                 if not decision.task_completed and only_reply and not pending_reply:
                     # "Not complete; next: done "…"": everything was done, only the sentence
