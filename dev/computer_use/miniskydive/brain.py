@@ -244,6 +244,22 @@ def effect(label: str, before: tuple[int, str, int]) -> str:
     return ""
 
 
+def calculator_display() -> list[str]:
+    """What Calculator shows: the sum and its result."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr
+    window = _attr(AX.AXUIElementCreateApplication(front_app()[1]), "AXFocusedWindow")
+    queue, texts, seen = [window] if window is not None else [], [], 0
+    while queue and seen < 400 and len(texts) < 4:
+        element = queue.pop(0)
+        seen += 1
+        if _attr(element, "AXRole") in ("AXStaticText", "AXTextField") and _attr(element, "AXValue"):
+            texts.append(str(_attr(element, "AXValue")).replace("\u200e", "").strip())
+        queue.extend(_attr(element, "AXChildren") or [])
+    return [t for t in texts if t]
+
+
 AT_EDGE_DIFF = [0.0]
 
 
@@ -798,7 +814,22 @@ def with_state():
                 if problem:
                     return ActionResult(command=cmd, ok=False, error=problem, elapsed_ms=0.0)
                 try:
-                    type_keys(str(cmd.args.get("text", "")))
+                    text = str(cmd.args.get("text", ""))
+                    if front_app()[0] == "Calculator":
+                        # A whole sum typed at once ("12*34="): cleared first, typed as keys,
+                        # and the display read back, so the answer is on the result itself.
+                        start = time.perf_counter()
+                        sum_ = re.sub(r"\s+", "", text).replace("×", "*").replace("÷", "/").replace("−", "-")
+                        if re.fullmatch(r"[0-9.+\-*/()%]+=?", sum_) and sum_[:1].isdigit():
+                            press_keys("escape")
+                            time.sleep(0.1)
+                            type_keys(sum_ if sum_.endswith("=") else sum_ + "=")
+                            time.sleep(0.45)
+                            shows = calculator_display()
+                            note = f"verified: Calculator's display shows {' = '.join(shows)}" if shows else ""
+                            return ActionResult(command=cmd, ok=True, note=note,
+                                                elapsed_ms=(time.perf_counter() - start) * 1000.0)
+                    type_keys(text)
                     return ActionResult(command=cmd, ok=True, elapsed_ms=30.0)
                 except Exception:
                     pass  # the executor's own way
