@@ -769,15 +769,25 @@ class SkyDiveRuntime:
 
     @staticmethod
     def _commands(goal: str) -> bool:
-        """Plain words of command to the assistant: a verb of its trade at the start."""
+        """Plain words of command to the assistant: a verb of its trade where a command has it,
+        at the start ("打开…", "帮我…", "把…关掉", "我们去…"), not somewhere in a sentence
+        ("你们回到我爸打工，你知道吗？" was taken for one, for its "回到")."""
         import re as _re
-        text = _re.sub(r"^[\s，,。呃嗯啊哦那好吧的OKok]+", "", goal.strip())
-        return bool(_re.search(
-            r"打开|关掉|关闭|切换|切回|回到|搜索|搜一下|滚动|往下滑|往上滑|往下滚|往上滚|新建|新开|最小化|最大化|退出|"
-            r"点击|点一下|我们去|播放|暂停|静音|帮我|请你|麻烦你|找一下|查一下|翻译|总结|"
-            r"解释|读一下|算一下|截图|复制|粘贴|保存|下载|发送|新开|设置|调大|调小|"
-            r"\b(?:open|close|switch to|search|scroll|go to|quit|click|minimi[sz]e|play|pause|mute|help me|please|can you|could you|find|translate|summari[sz]e|explain|read|show me|tell me|take a|copy|paste|save|download|write|set|turn)\b",
-            text[:20] if _re.search(r"[\u4e00-\u9fff]", text[:10]) else text[:30], _re.IGNORECASE))
+        verbs = (r"打开|关掉|关闭|切换|切回|回到|搜索|搜一下|滚动|往下滑|往上滑|往下滚|往上滚|新建|新开|最小化|最大化|退出|"
+                 r"点击|点一下|播放|暂停|静音|找一下|查一下|翻译|总结|解释|读一下|算一下|截图|复制|粘贴|保存|下载|发送|设置|调大|调小|后退|前进|返回|刷新|全屏")
+        lead = r"(?:请你?|帮我|麻烦你?|你|我们|咱们|再|先|然后|现在|接着|继续)*"
+        # (several sentences: any one of them may be the command, "OK，好的。 呃，打开Edge。")
+        for part in _re.split(r"[。.!！?？]+", goal):
+            text = _re.sub(r"^(?:ok(?:ay)?|well|so|um|uh|[\s，,呃嗯啊哦那好吧的对行])+", "", part.strip(), flags=_re.IGNORECASE)
+            if _re.match(rf"{lead}\s*(?:去|(?:把|将|在).{{1,16}}?)?(?:{verbs})", text):
+                return True
+            if _re.match(rf"{lead}\s*(?:帮我|我们去|咱们去)", text):
+                return True
+            if _re.match(r"(?:please |can you |could you |help me |let'?s )*(?:open|close|switch to|search|scroll|go to|quit|click|"
+                         r"minimi[sz]e|play|pause|mute|find|translate|summari[sz]e|explain|read|show me|tell me|take a|copy|paste|"
+                         r"save|download|write|set|turn|help me)\b", text, _re.IGNORECASE):
+                return True
+        return False
 
     @staticmethod
     def _asks(goal: str) -> bool:
@@ -1891,7 +1901,7 @@ class SkyDiveRuntime:
                                 self.note_room_talk()
                             if (
                                 cmd.verb == "say" and source == "voice" and not proactive_watch and not hold
-                                and time.monotonic() - getattr(self, "_unaddressed_at", 0.0) < 300.0
+                                and (time.monotonic() - getattr(self, "_unaddressed_at", 0.0) < 300.0 or self.room_busy())
                                 and re.search(r"[?？]\s*$", str(cmd.args.get("text", "")).strip())
                             ):
                                 # In the middle of talk that is not for the assistant (the words
