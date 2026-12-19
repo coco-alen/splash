@@ -113,17 +113,14 @@ def to_front() -> None:
 
 
 def press_keys(combo: str) -> None:
-    """A key or shortcut for the user's app. Normally posted as from the keyboard; when the
-    assistant's own bar holds the keyboard even after the app was brought forward (its
-    panel stays key: after a launch, after a request typed into it), posted to the app's
-    process directly. Finder's cmd+t was lost to the bar on every first request."""
+    """A key or shortcut, posted to the process of the user's app. Not as from the keyboard:
+    the assistant's own bar can hold the keyboard (its panel stays key after a launch, and
+    after a request typed into it) while the user's app is "in front", and Finder's cmd+t,
+    posted the usual way, was lost to it on every first request."""
     import Quartz
 
     from cu import control
     to_front()
-    if not keys_go_to_own():
-        control.key(combo, strict=False)
-        return
     mods, key = control.normalize_combo(combo, False)
     pid = front_app()[1]
     for down in (True, False):
@@ -131,6 +128,24 @@ def press_keys(combo: str) -> None:
         Quartz.CGEventSetFlags(event, control.flags_of(mods))
         Quartz.CGEventPostToPid(pid, event)
         time.sleep(0.03)
+
+
+def type_keys(text: str) -> None:
+    """Text for the user's app, posted to its process for the same reason (no modifier
+    flags: text typed with cmd still down became shortcuts)."""
+    import Quartz
+    to_front()
+    pid = front_app()[1]
+    for ch in text:
+        if ch == "\n":
+            press_keys("enter")
+            continue
+        for down in (True, False):
+            event = Quartz.CGEventCreateKeyboardEvent(None, 0, down)
+            Quartz.CGEventKeyboardSetUnicodeString(event, len(ch), ch)
+            Quartz.CGEventSetFlags(event, 0)
+            Quartz.CGEventPostToPid(pid, event)
+        time.sleep(0.008)
 
 
 def front_tabs():
@@ -336,11 +351,11 @@ def type_in(n: int, text: str, enter: bool = False) -> str | None:
             "; ".join(f"{i} {f[1]!r}" for i, f in enumerate(fields, 1)) or "none is in view")
     control.click(*fields[n - 1][3])
     time.sleep(0.15)
-    control.key("cmd+a", strict=False)  # what the field held is replaced
-    control.type_text(text)
+    press_keys("cmd+a")  # what the field held is replaced
+    type_keys(text)
     if enter:  # `type_in N "text" enter`: a search in one command
         time.sleep(0.1)
-        control.key("enter", strict=False)
+        press_keys("enter")
     return None
 
 
@@ -386,11 +401,11 @@ def navigate_blank(url: str) -> bool:
     if "://" not in url:
         url = "https://" + url
     to_front()
-    control.key("cmd+l", strict=False)
+    press_keys("cmd+l")
     time.sleep(0.12)
-    control.type_text(url)
+    type_keys(url)
     time.sleep(0.05)
-    control.key("enter", strict=False)
+    press_keys("enter")
     return True
 
 
@@ -622,6 +637,11 @@ def with_state():
                     problem = None
                 if problem:
                     return ActionResult(command=cmd, ok=False, error=problem, elapsed_ms=0.0)
+                try:
+                    type_keys(str(cmd.args.get("text", "")))
+                    return ActionResult(command=cmd, ok=True, elapsed_ms=30.0)
+                except Exception:
+                    pass  # the executor's own way
             if cmd.verb in ("click", "double_click", "right_click") and "x" in cmd.args:
                 note = ""
                 try:
