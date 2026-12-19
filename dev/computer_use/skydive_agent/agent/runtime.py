@@ -1118,6 +1118,12 @@ class SkyDiveRuntime:
                     fast_user_text = f"[MODE: FAST_ACTION]\nUser request ({source}): {goal}"
                 elif step == 1 and early_partial:
                     attach_frame = initial_frame
+                    if (  # the primed screen is already in the history: not sent again
+                        self._seen_frame is not None and initial_frame is not None
+                        and initial_frame.seq == self._seen_frame.seq
+                        and self.memory.has_frame(self._seen_frame.seq)
+                    ):
+                        attach_frame = None
                     pin_turn = False
                     fast_user_text = (
                         f"[MODE: FAST_ACTION]\n"
@@ -1126,8 +1132,8 @@ class SkyDiveRuntime:
                         f"Partial utterance so far: {goal}\n"
                         f"{_res_note(attach_frame)}"
                         "Evaluate the live partial speech together with the current screen and ongoing conversation. "
-                        "If an immediate response is warranted right now, emit ONE safe action (`say \"...\"` for a timely reply, "
-                        "or a reversible prep action like `open_app`, `open_url`, `scroll`, `click`). "
+                        "If a preparation is clearly warranted right now, emit ONE reversible prep action "
+                        "(`open_app`, `open_url`, `scroll`, `click`); never `say`: the reply waits for the whole sentence. "
                         "Emit `noop` if still incomplete, nothing needs action yet, or the intent is destructive/irreversible."
                     )
                 elif step == 1 and proactive_watch:
