@@ -1239,14 +1239,6 @@ class SkyDiveRuntime:
         last_shortcut = ""  # the command-key shortcut pressed last in this task
         last_proven = False  # the task's latest action was confirmed by the system
         all_proven = True  # ... and so was every action before it
-        early = getattr(self, "_early_done", None)
-        self._early_done = None
-        if (early and time.monotonic() - early[0] < 10.0 and early[2].startswith("verified:")
-                and source in ("voice", "text", "ws_text") and not proactive_watch):
-            # the request's first action was already taken while it was being spoken
-            task_gui_verbs.append(early[1])
-            task_proof.append(early[2])
-            last_proven = True
 
         async def _reply_now(text: str, at_step: int) -> None:
             cmd = ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"')
@@ -1889,6 +1881,16 @@ class SkyDiveRuntime:
                 # result: the app is in front, the browser shows the site, the page scrolled)
                 # is not sent to the verifier. One action only: "open Finder and show my
                 # Documents" ended at "opened Finder" when two were let through unchecked.
+                early = getattr(self, "_early_done", None)
+                self._early_done = None
+                if (early and time.monotonic() - early[0] < 12.0 and early[2].startswith("verified:")
+                        and source in ("voice", "text", "ws_text") and not proactive_watch
+                        and not task_gui_verbs):
+                    # the request's one action was taken while it was being spoken (an app or a
+                    # site opened at once), outside this task's own steps
+                    task_gui_verbs.append(early[1])
+                    task_proof.append(early[2])
+                    last_proven = True
                 trivial = (
                     self.cfg.agent.reflect_mode.lower() == "auto"
                     and len(task_gui_verbs) == 1
