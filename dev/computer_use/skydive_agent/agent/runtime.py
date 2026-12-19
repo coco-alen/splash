@@ -2179,6 +2179,15 @@ class SkyDiveRuntime:
                     )
                 else:
                     loop_note = ""
+                if (
+                    loop_note and "`say" not in loop_note and not said_in_task and not pending_reply
+                    and source in ("voice", "text", "ws_text") and not proactive_watch
+                ):
+                    # (whatever else the note says: e.g. "scroll down twice" reads as a repeated action)
+                    loop_note += (
+                        " The user has not been told anything yet: if the goal is in fact complete, set task_completed=true and put in "
+                        "next_action_plan exactly one line `say \"one short sentence telling the user what was done\"` in the language of the user's request."
+                    )
 
                 if post_frame is None and self._live_stream_frames:
                     drained_pre_reflect = self._drain_live_frames(label=f"pre_reflect_{step}")
