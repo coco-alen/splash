@@ -2168,6 +2168,15 @@ class SkyDiveRuntime:
                         "Fast executor emitted `noop` without answering or acting on the user's direct request. "
                         "Do not leave a user request unanswered: set task_completed=false, should_continue=true, and instruct the fast executor to reply via `say \"...\"` + `done` or perform the requested action."
                     )
+                elif not said_in_task and not pending_reply and source in ("voice", "text", "ws_text") and not proactive_watch:
+                    # The fast executor stopped without its sentence for the user (its burst of
+                    # steps ran out): the verifier supplies it with its verdict, which saves
+                    # the extra fast turn (about two seconds) that was spent on only that.
+                    loop_note = (
+                        "NOTE: The fast executor has acted and has not reported to the user yet. If the user's goal is complete, set "
+                        "task_completed=true and put in next_action_plan exactly one line `say \"one short sentence telling the user what was done\"` "
+                        "in the language of the user's request. If more is needed, plan the remaining steps as usual."
+                    )
                 else:
                     loop_note = ""
 
