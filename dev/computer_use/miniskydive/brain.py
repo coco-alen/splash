@@ -148,9 +148,12 @@ def type_keys(text: str) -> None:
         time.sleep(0.008)
 
 
+AT_EDGE_DIFF = [0.0]
+
+
 def at_edge(top: bool) -> str:
     """After a key for a page's top or bottom: is it there? Asked of the screen itself: one
-    more nudge of the wheel that way changes nothing. (The verifier, shown a short page
+    more press of the key changes nothing. (The verifier, shown a short page
     that looked the same, once sent the request round again: 11 s.)"""
     import numpy as np
     import Quartz
@@ -169,13 +172,28 @@ def at_edge(top: bool) -> str:
         image = Quartz.CGWindowListCreateImage(rect, Quartz.kCGWindowListOptionOnScreenOnly, 0, 0)
         data = Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image))
         return np.frombuffer(bytes(data), dtype=np.uint8).astype(np.int16)
-    time.sleep(0.45)  # (the jump is animated)
-    before = shot()
-    control.scroll(win["X"] + win["Width"] / 2, win["Y"] + win["Height"] / 2, 1 if top else -1)
-    time.sleep(0.3)
-    after = shot()
-    if before.shape == after.shape and float(np.abs(after - before).mean()) < 0.4:
-        return f"verified: the page is at its {'top' if top else 'bottom'}"
+    def settled():  # the jump is animated: wait until the screen has stopped moving
+        time.sleep(0.25)
+        last = shot()
+        for _ in range(10):
+            time.sleep(0.15)
+            again = shot()
+            still = last.shape == again.shape and float(np.abs(again - last).mean()) < 0.4
+            last = again
+            if still:
+                break
+        return last
+    before = settled()
+    for _ in range(2):
+        # The key again, not the wheel (the wheel needs the pointer over the page, and a
+        # pointer moved there set off the page's own hover effects). If the screen still
+        # moved, the first press had not arrived there (seen once): asked once more.
+        press_keys("cmd+up" if top else "cmd+down")
+        after = settled()
+        AT_EDGE_DIFF[0] = float(np.abs(after - before).mean()) if before.shape == after.shape else -1.0
+        if before.shape == after.shape and AT_EDGE_DIFF[0] < 0.4:
+            return f"verified: the page is at its {'top' if top else 'bottom'}"
+        before = after
     return ""
 
 
