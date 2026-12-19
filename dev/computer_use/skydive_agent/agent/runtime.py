@@ -1208,6 +1208,7 @@ class SkyDiveRuntime:
         step_has_gui = False
         task_gui_verbs: list[str] = []
         task_proof: list[str] = []  # what the system confirmed of the task's actions
+        report_only = False  # verified complete: only the sentence for the user is still owed
 
         async def _reply_now(text: str, at_step: int) -> None:
             cmd = ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"')
@@ -1818,6 +1819,8 @@ class SkyDiveRuntime:
                 ):
                     needs_reflect = False
 
+                if report_only:
+                    needs_reflect = False  # (already verified: this turn only words the reply)
                 if not needs_reflect:
                     if pending_reply:
                         await _reply_now(pending_reply, step)
@@ -2095,6 +2098,17 @@ class SkyDiveRuntime:
                             say_res = await self.executor.execute(say_cmd, post_frame or initial_frame)
                             await self._emit("action.result", step=step, **say_res.to_dict())
                             self.history.log_actions(step, say_cmd.raw, [say_res])
+                            said_in_task = True
+                    if not said_in_task and not report_only and not proactive_watch and step < self.cfg.agent.max_steps_per_task:
+                        # Checked and complete, but nobody has told the user: one more fast
+                        # turn only to word it (the verifier sometimes leaves its `say` out,
+                        # and the task then ended in silence).
+                        report_only = True
+                        active_plan = (
+                            "The verifier confirmed the goal is complete. Do nothing more on screen: emit only "
+                            "`done \"one short sentence telling the user what was done\"` in the language of the user's request."
+                        )
+                        continue
                     final_status = "completed"
                     break
                 if not decision.should_continue:
