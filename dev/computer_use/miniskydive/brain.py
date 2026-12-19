@@ -131,6 +131,12 @@ def tab_command(verb: str, n: int) -> str | None:
 
     from cu import control
     tabs = front_tabs()
+    for _ in range(3):  # Accessibility now and then answers nothing for a moment: ask again
+        if 1 <= n <= len(tabs):
+            break
+        time.sleep(0.2)
+        to_front()
+        tabs = front_tabs()
     if not 1 <= n <= len(tabs):
         return f"there is no tab {n}: the front window has {len(tabs)} tab(s)"
     current = next((i for i, t in enumerate(tabs, 1) if t[2]), n)
@@ -455,6 +461,9 @@ def state_line() -> str:
         rest = re.sub(r"\. (Tabs of the front .*? window, left to right: .*?\)|The front .*? "
                       r"window has one tab)(?=\. |$)", "", app_state(), flags=re.S)
         tabs = front_tabs()
+        if not tabs:
+            time.sleep(0.12)
+            tabs = front_tabs()  # (asked again: an empty answer once hid a window's tabs)
         listed = ""
         if len(tabs) > 1:
             shown = "; ".join(f"{i} {t[1][:40]!r}" + (" (current)" if t[2] else "")
