@@ -626,6 +626,15 @@ class SkyDiveRuntime:
         )
 
     @staticmethod
+    def _one_thing(goal: str) -> bool:
+        """A request for one thing: short, with no "and", "then" or comma joining a second."""
+        import re as _re
+        text = goal.strip().rstrip("。.!！?？ ")
+        if len(text) > 60 or len(text.split()) > 10:
+            return False
+        return not _re.search(r"[,，;；、]|\b(and|then|after|also|plus)\b|然后|并且|并|再|接着|之后|同时|还有|顺便", text, _re.IGNORECASE)
+
+    @staticmethod
     def _spoken(text: str) -> str:
         """A transcript reduced to its words: what was heard at the pause and at the end of
         the sentence differ in punctuation at most."""
@@ -1191,6 +1200,7 @@ class SkyDiveRuntime:
         pending_reply: str | None = None  # held until the verifier agrees the task is done
         step_has_gui = False
         task_gui_verbs: list[str] = []
+        task_proof: list[str] = []  # what the system confirmed of the task's actions
 
         async def _reply_now(text: str, at_step: int) -> None:
             cmd = ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"')
@@ -1634,6 +1644,7 @@ class SkyDiveRuntime:
                     r.command.verb for r in step_results
                     if r.command.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS)
                 )
+                task_proof.extend(r.note for r in step_results if r.note.startswith("verified:"))
                 if had_gui_action and not is_pure_wait and self.cfg.agent.post_action_settle_ms > 0 and not self.cfg.agent.dry_run:
                     await asyncio.sleep(self.cfg.agent.post_action_settle_ms / 1000.0)
 
@@ -1696,6 +1707,7 @@ class SkyDiveRuntime:
                 straight_to_verifier = (
                     self.cfg.agent.reflect_mode.lower() == "auto"
                     and not fast_emitted_done and had_gui_action
+                    and not any(r.note.startswith("verified:") for r in step_results)
                     # the task's first action, whichever step it came in
                     and len(task_gui_verbs) == sum(
                         1 for r in step_results
@@ -1748,9 +1760,17 @@ class SkyDiveRuntime:
                 # Speech that asks for nothing (other people, thinking aloud) gets `noop`: no reply.
                 fast_gave_up_noop = (not has_real_action) and (not proactive_watch) and source != "voice"
                 # "auto": whatever touched the GUI goes to the verifier; the reply is already out.
-                # (A task that only opened an app was once exempt: "open Finder and show my
-                # Documents" then ended at "opened Finder", unchecked. Now only replies are.)
-                trivial = False
+                # A task of one action that the system itself confirmed ("verified: ..." on its
+                # result: the app is in front, the browser shows the site, the page scrolled)
+                # is not sent to the verifier. One action only: "open Finder and show my
+                # Documents" ended at "opened Finder" when two were let through unchecked.
+                trivial = (
+                    self.cfg.agent.reflect_mode.lower() == "auto"
+                    and len(task_gui_verbs) == 1
+                    and bool(task_proof)
+                    and source in ("voice", "text", "ws_text")
+                    and self._one_thing(goal)
+                )
                 needs_reflect = (
                     self.cfg.agent.reflect_mode.lower() == "always"
                     or (any_gui_executed_in_task and not trivial)

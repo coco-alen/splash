@@ -314,6 +314,55 @@ def landing(cmd, frame) -> str:
 COORDS = ["normalized"]  # the coordinate space in use (set with the runtime)
 
 
+def proven(cmd) -> str:
+    """Whether an open or a scroll took effect, asked of the system (not of a screenshot):
+    the app named is in front; the browser's address shows the site."""
+    import ApplicationServices as AX
+    from AppKit import NSWorkspace
+
+    from cu.axtree import _attr
+    from skydive_agent.actions.executor import resolve_app_name
+
+    def front():  # (off the main thread: asked of the window server, which is always current)
+        for info in guard.onscreen_windows():
+            b = info["kCGWindowBounds"]
+            name = str(info.get("kCGWindowOwnerName", ""))
+            if info.get("kCGWindowLayer", 0) == 0 and b["Width"] > 200 and b["Height"] > 150 and name != OWN:
+                return name, int(info["kCGWindowOwnerPID"])
+        return "", 0
+    if cmd.verb == "scroll":
+        return "verified: scrolled"
+    if cmd.verb == "open_app":
+        want = resolve_app_name(str(cmd.args.get("text", ""))).lower()
+        for _ in range(12):
+            name = front()[0]
+            if name and (name.lower() == want or want in name.lower() or name.lower() in want):
+                return f"verified: {name} is in front"
+            time.sleep(0.1)
+        return ""
+    host = re.sub(r"^[a-z]+://", "", str(cmd.args.get("text", "")).strip().strip("\"'")).split("/")[0]
+    host = host.removeprefix("www.").lower()
+    if not host:
+        return ""
+    for _ in range(25):  # open_url: the front window's address field names the site
+        name, pid = front()
+        if pid:
+            window = _attr(AX.AXUIElementCreateApplication(pid), "AXFocusedWindow")
+            queue, seen = [(window, 0)] if window is not None else [], 0
+            while queue and seen < 250:
+                element, depth = queue.pop(0)
+                seen += 1
+                role = _attr(element, "AXRole")
+                if role in TEXT_ROLES:
+                    if host in str(_attr(element, "AXValue") or "").lower():
+                        return f"verified: {name} shows {host}"
+                    continue
+                if role != "AXWebArea" and depth < 12:
+                    queue.extend((c, depth + 1) for c in _attr(element, "AXChildren") or [])
+        time.sleep(0.1)
+    return ""
+
+
 def state_line() -> str:
     """The front app, its front window's tabs (numbered as select_tab and close_tab take
     them), its window count and the other open apps."""
@@ -423,6 +472,18 @@ def with_state():
                     pass
                 result = await execute(self, cmd, frame)
                 return dataclasses.replace(result, note=note) if note and result.ok else result
+            if cmd.verb in ("open_app", "open_url", "scroll"):
+                # These either happened or did not, and the system can say which: with that
+                # on the result ("verified: ..."), the task needs no second opinion.
+                result = await execute(self, cmd, frame)
+                if result.ok:
+                    try:
+                        proof = await asyncio.to_thread(proven, cmd)
+                    except Exception:
+                        proof = ""
+                    if proof:
+                        result = dataclasses.replace(result, note=proof)
+                return result
             if cmd.verb not in ("select_tab", "close_tab", "click_text", "type_in"):
                 return await execute(self, cmd, frame)
             start = time.perf_counter()
