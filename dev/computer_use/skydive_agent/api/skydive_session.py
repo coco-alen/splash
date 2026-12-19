@@ -1074,6 +1074,7 @@ class SkydiveAppSession:
                         self._cancel_partial_asr()
                         print(f"[VAD] speech_start prob={ev.speech_prob}", flush=True)
                         self._speech_started_at = time.monotonic()
+                        self.runtime.user_speaking = True
                         if self.runtime.is_idle:  # the screen into the model while the user speaks
                             asyncio.create_task(self.runtime.prime_frame())
                         # Instantly soft-pause pending GUI clicks (both user tasks and proactive screen watch!)
@@ -1093,6 +1094,8 @@ class SkydiveAppSession:
                         print(f"[VAD] speech_end duration={ev.duration_ms:.0f}ms bytes={len(ev.pcm)}", flush=True)
                         await self.emit("live.activity", who="user", active=False)
                         self._speech_ended_at = time.monotonic()
+                        self.runtime.user_speaking = False
+                        self.runtime.user_spoke_at = time.monotonic()
                         # (test speech played in is not the user: it neither calibrates nor shifts the level)
                         heard = "ok" if self._injecting or injected else self.voice.hear(ev.pcm)
                         if heard == "calibrated":

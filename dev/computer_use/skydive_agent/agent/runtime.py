@@ -138,6 +138,8 @@ class SkyDiveRuntime:
         self._pending_partial_text: str | None = None
         self._early_instant_history: set[str] = set()
         self._in_flight = None
+        self.user_speaking = False  # set by the session from the voice detector
+        self.user_spoke_at = 0.0
         self._step_actions: list = []
         self._carried: list = []
         self._last_visual_seq_seen: int = -1
@@ -1601,6 +1603,24 @@ class SkyDiveRuntime:
                                 self._resume_event.set()
                         if self._cancel_event.is_set():
                             continue
+                        if (
+                            cmd.verb in ("say", "done") and source == "voice" and not proactive_watch and not early_partial
+                            and str(cmd.args.get("text", "")).strip()
+                        ):
+                            # The user is still speaking (the rest of the same sentence, as a
+                            # rule): the reply waits for them. If what they say is joined to
+                            # this request, the task restarts and this reply is never given
+                            # ("Wikipedia is open." was said in the middle of "open Wikipedia,
+                            # search for Beijing, then tell me what the first paragraph says").
+                            waited = time.monotonic()
+                            while (
+                                (getattr(self, "user_speaking", False)
+                                 or time.monotonic() - getattr(self, "user_spoke_at", 0.0) < 0.45)
+                                and time.monotonic() - waited < 4.0 and not self._cancel_event.is_set()
+                            ):
+                                await asyncio.sleep(0.05)
+                            if self._cancel_event.is_set():
+                                continue
                         if early_partial and cmd.verb.lower() not in _EARLY_PARTIAL_SAFE_VERBS:
                             res = ActionResult(
                                 command=cmd,
