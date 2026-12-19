@@ -157,6 +157,23 @@ least three actions, every one confirmed by the system, now needs no verifier (1
 waiting for the screen to settle); two identical scrolls are no longer read as a loop; and a
 verdict of the form `say "…" then done` is delivered at once (search-and-summarize 9 s).
 
+From the user's own first session (2026-12-19), what synthesized tests had not shown, and
+what was done about each. A scroll said done over a Safari page that had not moved: a scroll
+is now seen on the screen once it has come to rest, a key is the second way in a browser, and
+"nothing moved" is an error. One step took 21 s: MiniSkydive lets the history grow to 90% of
+128K and halves it in mid-request; it is now kept near 10K and trimmed while idle. A site
+opened in the default browser with another in front: it opens in the one in front. A search
+for "how much is X" ended at "searched": a question is answered from the screen its search
+leads to, and that answer is checked. Text for a site's search went into the address bar,
+and "Allow" on a location prompt was clicked unasked: the bar is named in the State line,
+and consent prompts are left to the user. The user's marker ink was not in the model's
+screenshots: the drawing canvas is kept in them (not yet tried with real ink). Mute and
+volume were missing. Side talk drew two replies ("好的，收到。" to "I'm in."): a bare
+acknowledgment is no reply, nor is a question in the middle of talk that is not for the
+assistant; laughter and coughs never reach the model. A `noop` to plain words of command
+("打开 Safari" with Safari in front) is asked about once more. Still by eye, and wrong once:
+"the third icon in the sidebar".
+
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
 

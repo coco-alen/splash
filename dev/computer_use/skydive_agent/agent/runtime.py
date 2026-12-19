@@ -1831,7 +1831,7 @@ class SkyDiveRuntime:
                                     # an answer (answers come by `say`). It is held and checked:
                                     # "closed the previous tab" was once said with no action.
                                     if re.fullmatch(
-                                        r"(?:(?:好的?|收到|已?确认|明白了?|了解|知道了|没问题|嗯+|ok(?:ay)?|got it|understood|noted|sure|alright|roger)[，,。.!！~\s]*)+",
+                                        r"(?:(?:好的?|收到|已?确认|明白了?|了解|知道了|没问题|嗯+|我等着|我在呢?|在的|等你|不急|ok(?:ay)?|got it|understood|noted|sure|alright|roger|i'?ll wait|take your time)[，,。.!！~\s]*)+",
                                         text, re.IGNORECASE,
                                     ):
                                         # A bare acknowledgment of words that asked for nothing
