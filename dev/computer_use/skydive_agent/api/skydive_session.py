@@ -60,6 +60,11 @@ def _is_voice_filler(text: str) -> bool:
         return True
     if cleaned.lower() in _VOICE_FILLERS:
         return True
+    # Laughter, coughs and the like ("哈哈哈", "呵呵呵呵", "咳咳咳", "Cough."): heard from the
+    # user's own seat at full level, transcribed, and until now put to the model each time.
+    if re.fullmatch(r"(?:[哈呵嘿嘻嗯啊呃哦唉咳哎噢呀哇]|ha|he|hm+|uh|um|oh|ah|cough|ahem|laugh(?:s|ter)?|sigh)+",
+                    re.sub(r"[\s。，！？,.!?…~～、\[\]()（）]+", "", cleaned).lower()):
+        return True
     # Filter short non-CJK/non-Latin background-music ASR hallucinations (e.g., stray Devanagari/Thai/Arabic)
     if len(cleaned) <= 18 and not _CJK_OR_LATIN_RE.search(cleaned):
         return True
