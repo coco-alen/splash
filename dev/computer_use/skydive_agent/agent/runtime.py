@@ -694,6 +694,20 @@ class SkyDiveRuntime:
             pattern += rf"|第\s*({cn})\s*个|\b{en}\b"
         return bool(_re.search(pattern, goal, _re.IGNORECASE))
 
+    def note_room_talk(self) -> None:
+        """Words just heard were not for the assistant."""
+        now = time.monotonic()
+        self._room_talk = [t for t in getattr(self, "_room_talk", []) if now - t < 90.0] + [now]
+
+    def room_busy(self) -> bool:
+        """People are talking to each other in the room: three or more remarks in the last
+        minute and a half were not for the assistant. In such a room only plain words of
+        command are taken up. ("放一个。猫猫会喜欢看的，猫和老鼠。", said in the middle of a
+        conversation about a cat, opened YouTube and clicked on a video; "你玩吗？" was
+        answered "我随时都在…".)"""
+        now = time.monotonic()
+        return sum(1 for t in getattr(self, "_room_talk", []) if now - t < 90.0) >= 3
+
     @staticmethod
     def _names(goal: str, verb: str, target: str) -> bool:
         """Does the request name what was opened? An app by its name or one of its aliases, a
@@ -727,8 +741,8 @@ class SkyDiveRuntime:
         text = _re.sub(r"^[\s，,。呃嗯啊哦那好吧的OKok]+", "", goal.strip())
         return bool(_re.search(
             r"打开|关掉|关闭|切换|切回|回到|搜索|搜一下|滚动|往下滑|往上滑|往下滚|往上滚|新建|新开|最小化|最大化|退出|"
-            r"点击|点一下|我们去|"
-            r"\b(?:open|close|switch to|search|scroll|go to|quit|click|minimi[sz]e)\b",
+            r"点击|点一下|我们去|播放|暂停|静音|"
+            r"\b(?:open|close|switch to|search|scroll|go to|quit|click|minimi[sz]e|play|pause|mute)\b",
             text[:16], _re.IGNORECASE))
 
     @staticmethod
@@ -1840,6 +1854,7 @@ class SkyDiveRuntime:
                             hold = (bool(task_gui_verbs) or step_has_gui) and not early_partial and not proactive_watch
                             if cmd.verb == "noop" and source == "voice" and not proactive_watch:
                                 self._unaddressed_at = time.monotonic()  # talk that was not for the assistant
+                                self.note_room_talk()
                             if (
                                 cmd.verb == "say" and source == "voice" and not proactive_watch and not hold
                                 and time.monotonic() - getattr(self, "_unaddressed_at", 0.0) < 25.0

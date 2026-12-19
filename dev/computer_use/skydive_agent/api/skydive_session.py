@@ -936,6 +936,12 @@ class SkydiveAppSession:
         t = asyncio.create_task(_run_partial())
         self._partial_asr_task = t
 
+    def _ptt_held(self) -> bool:
+        """This utterance was spoken with the talk key or the talk tag held."""
+        held = bool(getattr(self, "_from_ptt", False))
+        self._from_ptt = False
+        return held
+
     def _joined(self, transcript: str, started: float) -> str:
         """`transcript` with the sentence before it, when it carries that sentence on: a pause
         inside a sentence ends the utterance (300 ms), and what comes within 1.6 s is the same
@@ -999,6 +1005,14 @@ class SkydiveAppSession:
                         # other talk while a task runs: the task goes on
                         print(f"[VOICE] not for the assistant, the task goes on: {transcript!r}", flush=True)
                         self.runtime.set_soft_pause(False)
+                        return
+                    if self.runtime.room_busy() and not self.runtime._commands(transcript) and not self._ptt_held():
+                        # a conversation is going on in the room: only plain commands are taken up
+                        print(f"[VOICE] room talk, not taken up: {transcript!r}", flush=True)
+                        self.runtime.note_room_talk()
+                        self._last_final = (transcript, self._speech_ended_at)
+                        self.runtime.set_soft_pause(False)
+                        await self.set_label("Listening" if self.live_on else "Idle")
                         return
                     self._last_final = (transcript, self._speech_ended_at)
                     await self.emit("live.transcript", role="user", text=transcript, final=True)
@@ -1229,6 +1243,7 @@ class SkydiveAppSession:
             self._ptt_audio.clear()
             await self.set_label("Working", detail="Action")
             pcm16k = resample_pcm16(pcm24k, 24000, self.runtime.cfg.vad.sample_rate)
+            self._from_ptt = True  # (held to talk: meant for the assistant, whatever the room)
             self._spawn_asr_job(pcm16k)
             return
 
