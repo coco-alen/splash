@@ -110,6 +110,12 @@ keeps the keyboard after a launch or after a request typed into it, while the us
 `type_keys`), not as from the keyboard. With both, the first requests after a fresh start
 work (Finder's cmd+t had been lost every time).
 
+`menu "Menu" "Item"` is one command for a menu-bar item (`menu "Go" "Downloads"`): the two
+clicks and the model turn between them were most of a Finder request's time. When the front
+window is then titled with the item, the system has confirmed it and a two-part request
+("open Finder, show Downloads") is answered without the verifier: about 4.7 s after the
+request is recognized, from 7-8 s.
+
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
 
