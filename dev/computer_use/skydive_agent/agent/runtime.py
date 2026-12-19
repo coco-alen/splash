@@ -142,6 +142,8 @@ class SkyDiveRuntime:
         self.user_spoke_at = 0.0
         self._step_actions: list = []
         self._carried: list = []
+        self._task_actions: list = []
+        self._carried_goal = ""
         self._last_visual_seq_seen: int = -1
         self._live_stream_notes: list[str] = []
         self._live_stream_frames: list[ScreenFrame] = []
@@ -827,6 +829,7 @@ class SkyDiveRuntime:
         self._in_flight = future
         entry: list[Any] = [cmd, None]
         self._step_actions.append(entry)
+        self._task_actions.append(entry)
 
         def finished(done: "asyncio.Future[ActionResult]") -> None:
             if not done.cancelled() and done.exception() is None:
@@ -849,12 +852,16 @@ class SkyDiveRuntime:
             if reason == "superseded_by_new_input":
                 # what the stopped step had already done on the screen, for the task that
                 # takes over (its step never reached the history)
-                self._carried = [
+                # (every action of the stopped task, not only its last step's: with the step
+                # in the history the restart still opened Wikipedia a second time, since the
+                # joined sentence begins "open Wikipedia")
+                self._carried = list(getattr(self, "_carried_unused", []) or []) + [
                     f"{c.raw} -> OK" + (f" [{res.note}]" if res.note else "")
-                    for c, res in getattr(self, "_step_actions", [])
+                    for c, res in getattr(self, "_task_actions", [])
                     if res is not None and res.ok and not res.simulated
                     and c.verb not in ("say", "done", "noop", "escalate", "wait")
                 ]
+                self._carried_goal = str(self._current_goal or "")
             self._step_actions = []
         self._active_task = None
         self._current_goal = None
@@ -1312,6 +1319,11 @@ class SkyDiveRuntime:
         marks.append(("spec", time.perf_counter()))
         carried = list(getattr(self, "_carried", []) or [])
         self._carried = []
+        self._task_actions = []
+        before = self._spoken(getattr(self, "_carried_goal", "") or "")
+        if carried and not (before and self._spoken(goal).startswith(before)):
+            carried = []  # (another request altogether, not the same sentence going on)
+        self._carried_unused = list(carried)  # (until this task's first turn has told the model)
         if carried:
             spec = None  # (worked out without knowing what had already been done)
 
@@ -1569,6 +1581,7 @@ class SkyDiveRuntime:
                         "handled (it took effect; do NOT do it again, go on from there): " + "; ".join(carried)
                     )
                     carried = []
+                    self._carried_unused = []
                 evicted_fast = self.memory.append_user(
                     fast_user_text,
                     frame=attach_frame,
