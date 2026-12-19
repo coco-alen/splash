@@ -151,8 +151,11 @@ The State line written for every turn of the model took 0.33-0.41 s (the front a
 times, a leftover 0.12 s second look for tabs); it takes 0.07 s, and for a native app it now
 names the app's menus as the app does, since the model now and then wrote them in the
 language of the request. When the fast executor stops without its sentence for the user, the
-verifier supplies it with its verdict. Three-part requests remain the slow case (12-16 s:
-about 3 s an action, each waiting for the screen to settle, and one check at the end).
+verifier supplies it with its verdict. Three-part requests were the slow case (12-16 s). A three-part request with at
+least three actions, every one confirmed by the system, now needs no verifier (12.7 s from
+15.7 s for "open Wikipedia, search, scroll down twice": about 3 s an action remains, each
+waiting for the screen to settle); two identical scrolls are no longer read as a loop; and a
+verdict of the form `say "…" then done` is delivered at once (search-and-summarize 9 s).
 
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
