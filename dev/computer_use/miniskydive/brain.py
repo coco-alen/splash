@@ -919,8 +919,16 @@ def with_state():
                             else:  # (the menu is open and the item is not in it: closed again)
                                 items = menu_items(str(cmd.args["path"][depth - 1]))
                                 if items:
-                                    error = (f"the {cmd.args['path'][depth - 1]} menu has no {str(label)!r}: its items are "
-                                             + ", ".join(items[:30]) + ". Use these names as written")
+                                    # (where the item is, if another menu has it: "Close" is not
+                                    # in Window, File has "Close Window")
+                                    want = str(label).strip().lower()
+                                    here = str(cmd.args["path"][depth - 1])
+                                    found = [f'menu "{m}" "{entry}"' for m in menu_bar() if m != here
+                                             for entry in menu_items(m) if want and want in entry.lower()][:3]
+                                    error = f"the {here} menu has no {str(label)!r}. "
+                                    if found:
+                                        error += "Did you mean: " + " or ".join(found) + "? "
+                                    error += f"The {here} menu's items are " + ", ".join(items[:20])
                                 try:
                                     press_keys("escape")
                                 except Exception:
