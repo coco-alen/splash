@@ -697,16 +697,17 @@ class SkyDiveRuntime:
     def note_room_talk(self) -> None:
         """Words just heard were not for the assistant."""
         now = time.monotonic()
-        self._room_talk = [t for t in getattr(self, "_room_talk", []) if now - t < 90.0] + [now]
+        self._room_talk = [t for t in getattr(self, "_room_talk", []) if now - t < 300.0] + [now]
 
     def room_busy(self) -> bool:
         """People are talking to each other in the room: three or more remarks in the last
-        minute and a half were not for the assistant. In such a room only plain words of
+        five minutes were not for the assistant (a conversation has its lulls: after a quiet
+        minute and a half, "小的这个。" was let through and answered with a question). In such a room only plain words of
         command are taken up. ("放一个。猫猫会喜欢看的，猫和老鼠。", said in the middle of a
         conversation about a cat, opened YouTube and clicked on a video; "你玩吗？" was
         answered "我随时都在…".)"""
         now = time.monotonic()
-        return sum(1 for t in getattr(self, "_room_talk", []) if now - t < 90.0) >= 3
+        return sum(1 for t in getattr(self, "_room_talk", []) if now - t < 300.0) >= 3
 
     @staticmethod
     def _names(goal: str, verb: str, target: str) -> bool:
@@ -1857,7 +1858,7 @@ class SkyDiveRuntime:
                                 self.note_room_talk()
                             if (
                                 cmd.verb == "say" and source == "voice" and not proactive_watch and not hold
-                                and time.monotonic() - getattr(self, "_unaddressed_at", 0.0) < 25.0
+                                and time.monotonic() - getattr(self, "_unaddressed_at", 0.0) < 300.0
                                 and re.search(r"[?？]\s*$", str(cmd.args.get("text", "")).strip())
                             ):
                                 # In the middle of talk that is not for the assistant (the words
