@@ -454,11 +454,13 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="miniskydive.brain", description=__doc__.split("\n")[0])
     parser.add_argument("mode", choices=["serve", "say"])
     parser.add_argument("text", nargs="*", help="say: the requests, in order")
-    parser.add_argument("--fast", default=os.environ.get("SKYDIVE_MODEL") or
-                        "kimi-k3.1-pro:fast", help="local, or an Inco model")
+    parser.add_argument("--fast", default=os.environ.get("SKYDIVE_MODEL") or "auto",
+                        help="local, or an Inco model (default: local if this branch's "
+                        "Splash server is up, else Kimi)")
     parser.add_argument("--stock", action="store_true", help="MiniSkydive's prompt and turns "
                         "untouched: without the State line and the rules on scope")
-    parser.add_argument("--slow", help="the verifier and planner's model (default: --fast's)")
+    parser.add_argument("--slow", default="auto", help="the verifier and planner's model "
+                        "(default: Kimi if there is an Inco key, else --fast's)")
     parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--guarded", action="store_true", help="cu's guard in front of each "
                         "action, masked screenshots for a hosted model, and no shell tool "
@@ -474,6 +476,17 @@ def main(argv=None) -> int:
     import ApplicationServices
     if not ApplicationServices.AXIsProcessTrusted():
         sys.exit("This needs Accessibility permission for the app running this terminal.")
+    # On the seven-request scenario (LIVE.md): local fast + Kimi verifying was right on all
+    # seven at 1.7 s a step; Kimi alone the same at 3 s a step; local alone missed one.
+    if args.fast == "auto":
+        try:
+            urllib.request.urlopen(SPLASH + "/models", timeout=3).close()
+            args.fast = "local"
+        except OSError:
+            args.fast = HOSTED[0]
+    if args.slow == "auto":
+        args.slow = HOSTED[0] if inco_key() else None
+    print(f"models: fast {args.fast}, slow {args.slow or args.fast}", flush=True)
     rt = runtime(args.fast, args.slow, args.memory, args.guarded, args.asr, stock=args.stock)
     rt.on_event(log(time.monotonic()))
     if args.mode == "serve":
