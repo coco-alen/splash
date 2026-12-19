@@ -82,6 +82,7 @@ def endpoint(cfg, name: str):
         cfg.api_key_cleared = True
     elif name in HOSTED:
         cfg.base_url, cfg.model, cfg.api_key_value = INCO, name, inco_key()
+        cfg.api_key_cleared = False
     else:
         sys.exit(f"model must be local or one of {', '.join(HOSTED)}")
     return cfg
