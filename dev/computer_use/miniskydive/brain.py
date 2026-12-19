@@ -314,6 +314,31 @@ def landing(cmd, frame) -> str:
 COORDS = ["normalized"]  # the coordinate space in use (set with the runtime)
 
 
+BLANK = re.compile(r"^(new tab|new inprivate tab|新标签页|新选项卡|新分頁|about:blank|start page|起始页|untitled)$", re.I)
+
+
+def navigate_blank(url: str) -> bool:
+    """If a browser's blank tab is in front, load `url` in it (address bar, Return) and say so."""
+    from cu import control
+    from cu.desktop import browsers
+    name, _ = front_app()
+    if name not in browsers():
+        return False
+    current = next((t for t in front_tabs() if t[2]), None)
+    if current is None or not BLANK.match(current[1].strip()):
+        return False
+    url = url.strip().strip("\"'")
+    if "://" not in url:
+        url = "https://" + url
+    to_front()
+    control.key("cmd+l", strict=False)
+    time.sleep(0.12)
+    control.type_text(url)
+    time.sleep(0.05)
+    control.key("enter", strict=False)
+    return True
+
+
 def searched(text: str) -> str:
     """After `type_in ... enter`: the front window's title or address now carries the words
     (a search's results page does, within a second or two)."""
@@ -498,6 +523,31 @@ def with_state():
                     pass
                 result = await execute(self, cmd, frame)
                 return dataclasses.replace(result, note=note) if note and result.ok else result
+            if cmd.verb in ("press", "hotkey") and [str(k).lower() for k in cmd.args.get("keys") or []] in (
+                    ["cmd", "w"], ["command", "w"]):
+                # cmd+w closes whichever tab is current: for "close the previous tab" that was
+                # the wrong one, and the check afterwards let it pass. With several tabs open
+                # the tab is named by its number instead.
+                try:
+                    tabs = front_tabs()
+                except Exception:
+                    tabs = []
+                if len(tabs) > 1:
+                    listing = "; ".join(f"{i} {t[1][:30]!r}" + (" (current)" if t[2] else "")
+                                        for i, t in enumerate(tabs, 1))
+                    return ActionResult(command=cmd, ok=False, elapsed_ms=0.0, error=(
+                        "cmd+w is not used while several tabs are open: say which tab with "
+                        f"`close_tab N`. Tabs: {listing}"))
+            if cmd.verb == "open_url":
+                # A blank tab in front (just opened by cmd+t, or by the first half of a
+                # sentence) is where the page goes: opening another left the blank one behind.
+                try:
+                    done = navigate_blank(str(cmd.args.get("text", "")))
+                except Exception:
+                    done = False
+                if done:
+                    proof = await asyncio.to_thread(proven, cmd)
+                    return ActionResult(command=cmd, ok=True, note=proof, elapsed_ms=0.0)
             if cmd.verb in ("open_app", "open_url", "scroll"):
                 # These either happened or did not, and the system can say which: with that
                 # on the result ("verified: ..."), the task needs no second opinion.
