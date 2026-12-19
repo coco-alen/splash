@@ -198,10 +198,14 @@ def settle(timeout: float = 6.0, still: float = 0.4) -> Image.Image:
     return last
 
 
-def windows_text(guard: Guard, allowed_only: bool = False) -> str:
+def windows_text(guard: Guard, allowed_only: bool = False, share=None) -> str:
+    """`share(owner, front)`, if given, says which apps' windows may be named (what goes to
+    a hosted model); it implies allowed_only."""
     name, _ = frontmost()
     front = name
-    if allowed_only and not shareable(name, front):
+    may = share or shareable
+    allowed_only = allowed_only or share is not None
+    if allowed_only and not may(name, front):
         name = "another app"
     rows, prompts = [], 0
     for info in onscreen_windows():
@@ -215,7 +219,7 @@ def windows_text(guard: Guard, allowed_only: bool = False) -> str:
             continue
         owner = str(info.get("kCGWindowOwnerName", ""))
         title = str(info.get("kCGWindowName") or "")
-        if allowed_only and not shareable(owner, front):  # what leaves the Mac names no other app's window
+        if allowed_only and not may(owner, front):  # what leaves the Mac names no other app's window
             rows.append("(another app's window)")
             continue
         rows.append(f"{owner}: {title!r}" if title else owner)
@@ -475,6 +479,12 @@ class DesktopAgent:
         apps = {a.lower(): a for a in set.__iter__(APPS) if a != BROWSER}
         target = re.sub(r"^\s*-a\s+", "", target).strip().strip('"')  # the shell's open -a "App"
         name = target.lower().removesuffix(".app").strip()
+        if name not in apps and "/" not in target and not Path(target).suffix:
+            known = find_app(target)  # "Edge", "browser", "text edit"
+            if known and known.lower() in apps:
+                name = known.lower()
+            elif known and APPS.everything:
+                target, name = known, known.lower()
         if name not in apps and APPS.everything and "/" not in target:
             installed = _installed_app(target.removesuffix(".app").strip())
             if installed and installed in APPS:
@@ -488,7 +498,7 @@ class DesktopAgent:
             if app == EDGE:
                 if not (getattr(self.guard, "edge", False) or APPS.everything):
                     raise Refused("Microsoft Edge is used only through --edge (its InPrivate "
-                                  "window); for the web use Safari or Google Chrome")
+                                  "window); for the web use Safari")
                 # The user's Edge holds their signed-in sessions: the agent works in an
                 # InPrivate window of it, which the guard lets it use, and no other.
                 self.guard.edge = True
@@ -993,6 +1003,139 @@ def _styled(element, value: str, limit: int) -> str:
         return "".join(out) if any_style else ""
     except Exception:
         return ""
+
+
+BROWSERS = ("Safari", "Google Chrome", "Firefox", "Arc", "Brave Browser", "Microsoft Edge")
+BROWSER_WORDS = {"browser", "webbrowser", "internetbrowser", "internet", "web", "浏览器", "瀏覽器"}
+# What people call apps: short names, and the Chinese names the recogniser writes.
+ALIASES = {"edge": "Microsoft Edge", "msedge": "Microsoft Edge", "chrome": "Google Chrome",
+           "brave": "Brave Browser", "vscode": "Visual Studio Code", "code": "Visual Studio Code",
+           "word": "Microsoft Word", "excel": "Microsoft Excel",
+           "powerpoint": "Microsoft PowerPoint", "outlook": "Microsoft Outlook",
+           "teams": "Microsoft Teams", "zoom": "zoom.us", "settings": "System Settings",
+           "systempreferences": "System Settings", "preferences": "System Settings",
+           "微信": "WeChat", "计算器": "Calculator", "計算機": "Calculator", "日历": "Calendar",
+           "备忘录": "Notes", "访达": "Finder", "文本编辑": "TextEdit", "文本编辑器": "TextEdit",
+           "邮件": "Mail", "地图": "Maps", "照片": "Photos", "音乐": "Music", "信息": "Messages",
+           "提醒事项": "Reminders", "预览": "Preview", "天气": "Weather", "时钟": "Clock",
+           "终端": "Terminal", "设置": "System Settings", "系统设置": "System Settings"}
+_APPS_CACHE: dict = {}
+
+
+def _squash(words: str) -> str:
+    return re.sub(r"[\W_]+", "", words.lower())
+
+
+def installed_apps() -> dict:
+    """{name squashed: display name} of the apps on this Mac (looked up once a minute)."""
+    if _APPS_CACHE.get("until", 0) > time.monotonic():
+        return _APPS_CACHE["apps"]
+    apps = {"finder": "Finder"}
+    for folder in (Path("/Applications"), Path("/System/Applications"),
+                   Path("/System/Applications/Utilities"), Path("/Applications/Utilities"),
+                   Path.home() / "Applications"):
+        try:
+            for entry in folder.iterdir():
+                if entry.suffix == ".app":
+                    name = entry.stem.removesuffix(" Creator Studio")
+                    apps.setdefault(_squash(name), name)
+        except OSError:
+            continue
+    _APPS_CACHE.update(apps=apps, until=time.monotonic() + 60)
+    return apps
+
+
+def browsers() -> list[str]:
+    """The browsers on this Mac, in the order the agent prefers them (Edge last: only its
+    InPrivate window is used)."""
+    have = set(installed_apps().values())
+    return [b for b in BROWSERS if b in have]
+
+
+def the_browser() -> str | None:
+    """What "the browser" means now: the one in front, else one that is running, else the
+    first installed."""
+    from AppKit import NSWorkspace
+    have = browsers()
+    front = frontmost()[0]
+    if front in have:
+        return front
+    running = {str(a.localizedName()) for a in NSWorkspace.sharedWorkspace().runningApplications()}
+    return next((b for b in have if b in running), have[0] if have else None)
+
+
+def find_app(words: str, loose: bool = True) -> str | None:
+    """The installed app that `words` name, as people say it: "edge", "text edit", "the
+    calculator app", "browser", "计算器", or (with `loose`) a near miss of the recogniser
+    ("calculater"). None when no one app is meant."""
+    import difflib
+    words = re.sub(r"(?i)\b(app|application|program|window|please|the|my|a|an)\b|应用|软件|程序",
+                   " ", words.removesuffix(".app"))
+    key = _squash(words)
+    if not key:
+        return None
+    apps = installed_apps()
+    if key in BROWSER_WORDS:
+        return the_browser()
+    for ending in ("browser", "浏览器"):  # "edge browser", "Safari浏览器"
+        if key.endswith(ending) and len(key) > len(ending):
+            key = key.removesuffix(ending)
+    alias = ALIASES.get(key)
+    if alias and _squash(alias) in apps:
+        return alias
+    if key in apps:
+        return apps[key]
+    if len(key) >= 3:  # a whole word of one app's name: "edge", "studio" is not one app
+        said = set(re.findall(r"[a-z0-9]+", words.lower()))
+        hits = [name for name in set(apps.values())
+                if said and said <= set(re.findall(r"[a-z0-9]+", name.lower()))]
+        if len(hits) == 1:
+            return hits[0]
+    if loose and len(key) >= 5:
+        near = difflib.get_close_matches(key, list(apps), n=2, cutoff=0.84)
+        if len(near) == 1:
+            return apps[near[0]]
+    return None
+
+
+_ASK = (r"hey|hi|ok|okay|so|now|please|can you|could you|would you|will you|can|could|just|and|"
+        r"then|i want you to|i want to|i'd like to|i would like to|let's|let us|help me|you|"
+        r"computer|请|帮我|麻烦|给我|你|能不能|可以|现在|那|就")
+_OPEN = re.compile(
+    rf"^\W*(?:(?:{_ASK})\W*)*?(?:(?:open(?: up)?|launch|start(?: up)?|switch(?: over)? to|go to|"
+    r"bring up|打开|启动|开启|切换到|切到|开一下|打开一下)\W*)+(?:(?:my|the|a|an|up|our|一下|我的|那个|这个)\s*)*"
+    r"(.+)$", re.I)
+_NOT = re.compile(r"\b(don'?t|do not|not|never|didn'?t|why|how|what|when)\b|别|不要|没有|为什么|怎么",
+                  re.I)
+
+
+def spoken_open(text: str) -> tuple[str, str] | None:
+    """A request that starts by opening an app ("Open my Edge and search Amazon", "打开计算器"):
+    (the app, the rest of the request). Such a request needs no model to begin: the app is
+    opened the moment the words are known. None for anything else."""
+    sentences = [s for s in re.split(r"(?<=[.!?。！？])\s*", text.strip()) if s.strip()]
+    for i, sentence in enumerate(sentences):
+        found = _OPEN.match(sentence)
+        if not found or _NOT.search(sentence[:found.start(1)]):
+            continue
+        tail = found.group(1).strip()
+        parts = re.split(r"[,;:!?，。；！？、]|\.(?=\s|$)", tail, maxsplit=1)
+        tail, clause = parts[0], (parts[1] if len(parts) > 1 else "")
+        words = re.findall(r"\S+", re.sub(r"(?<=[一-鿿])(?=[一-鿿])|"
+                                          r"(?<=[A-Za-z])(?=[一-鿿])|"
+                                          r"(?<=[一-鿿])(?=[A-Za-z])", " ", tail))
+        for n in range(min(len(words), 6), 0, -1):  # the longest opening words that name an app
+            name = " ".join(words[:n]).strip(" ,.;:!?，。；！？、")
+            rest = " ".join(words[n:])
+            later = " ".join(sentences[i + 1:])
+            rest = re.sub(r"^(?:[\s,.;:!?，。；！？、]|\b(?:and then|and|then|to|browser|app|"
+                          r"please|for me)\b|然后|并且|并|再|浏览器|应用)+", "", rest, flags=re.I)
+            rest = f"{rest} {clause} {later}".strip()
+            app = find_app(name, loose=not rest and n == len(words))
+            if app:
+                return app, rest if re.search(r"\w", rest) else ""
+        return None
+    return None
 
 
 def _installed_app(name: str) -> str | None:

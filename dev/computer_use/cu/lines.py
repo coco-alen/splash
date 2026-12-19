@@ -70,7 +70,9 @@ def system_prompt(anywhere: bool, browser: str, spoken: bool = False,
     files = (f"The user's files are in their home folder {Path.home()}." if anywhere else
              f"The task's files are in the folder {SANDBOX}.")
     apps = apps_text()
-    web = ("; for the web use Safari or Google Chrome" if APPS.everything
+    from .desktop import browsers
+    web = ("; for the web use " + " or ".join(browsers() or ["Safari"]) +
+           ' (open "browser" brings the one in use to the front)' if APPS.everything
            else f" and the open browser window ({browser})")
     return f"""You operate a macOS desktop for the user. You see the screen as a stream of screenshots, newest last, each with the frontmost app, its windows and where its document is saved. Coordinates X Y are on a 0-1000 grid over the whole screen. When only part of the screen changed, you get just that part with its place on the grid; X Y still refers to the whole screen.
 
@@ -420,6 +422,7 @@ class LineAgent(PlanAgent):
         self.interrupt = threading.Event()  # set from outside (a new spoken command): the
         # task stops before its next line
         self.context_tokens = 0  # the session's length at the last decision
+        self.text_share = None  # (owner, front) -> may the window be named (hosted executor)
         self.say = None  # say(text, kind): speaks to the user, in live mode with a voice
         self.stop_on_touch = True  # someone using the Mac ends the task (not in live mode)
         self.crops = crops  # a small change goes in as its region, not the whole screen
@@ -471,7 +474,8 @@ class LineAgent(PlanAgent):
                          *(round(v) for v in (w.get("kCGWindowBounds") or {}).values()))
                         for w in onscreen_windows())  # front to back: an app switch counts
             if cache.get("key") != key:
-                cache["key"], cache["text"] = key, windows_text(self.guard) + \
+                cache["key"], cache["text"] = key, windows_text(
+                    self.guard, share=self.text_share) + \
                     _document_line(anywhere)
                 exact = self._source_text()
                 if exact and exact != cache.get("exact"):
@@ -762,10 +766,13 @@ class LineAgent(PlanAgent):
         gap, gap_parts = 0.0, {}
         crops_in_a_row = 0
         watch = time.time()
+        t0 = time.monotonic()
         stream.pause()  # frames go in at the turns' ends, below, not on their own
-        began = time.monotonic()
+        began = t1 = time.monotonic()
         shot = stream.grab()
-        if stream.frames_sent and stream.same_as_sent(shot):
+        t2 = time.monotonic()
+        if stream.frames_sent and stream.same_as_sent(shot) and \
+                getattr(session, "sees_stream", True):
             # live mode: the idle stream already put this screen in the session
             session.append(list(opening) or [{"role": "user", "content": "Go on."}],
                            prefill=True)
@@ -773,6 +780,10 @@ class LineAgent(PlanAgent):
             session.append([*opening, stream.message(shot)], prefill=True)
             counts["frames"] += 1
         counts["setup_s"] = round(time.monotonic() - self._run_started, 2)
+        # where a slow start went: waiting for a frame being sent, the grab, reading it in
+        counts["setup_parts"] = {"before": round(t0 - self._run_started, 2),
+                                 "pause": round(t1 - t0, 2), "grab": round(t2 - t1, 2),
+                                 "append": round(time.monotonic() - t2, 2)}
         self.acted = None
         self._front, self._last = frontmost()[0], None  # (when, command) of the last action, which may not have settled
         recent = collections.deque(maxlen=2)  # (frame, windows) the last turns began from

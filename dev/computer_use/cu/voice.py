@@ -421,12 +421,19 @@ class Ears:
     room's floor (12 dB) and above an eighth of this utterance's own loudness, and a lone
     loud block in the closing silence (a click, a breath) does not reopen it; two in a row do.
     With `talk_key` (push-to-talk, as Open Skydive does it) only what is said while the key
-    is held is heard, and letting go ends the utterance at once."""
+    is held is heard, and letting go ends the utterance (a quarter second later: the last
+    word is often still being said).
+
+    With an open microphone other voices in the room are words too. Two things keep them
+    out. `calibrate()` learns how loud the user is at this microphone from one sentence;
+    after it an utterance much quieter than that (someone across the room, a video) is
+    dropped before it is transcribed. And `relevant(text)`, if given, may still refuse the
+    words (the listener's own judgement)."""
 
     def __init__(self, port: int, heard, started=None, ended=None, mouth: Mouth | None = None,
                  language: str | None = None, end_silence: float = 0.45,
                  early: float = 0.2, log=print, partial=None, maybe=None,
-                 talk_key: int | None = None, trace=None):
+                 talk_key: int | None = None, trace=None, far: float = 0.3):
         import numpy
         import sounddevice as sd
         self.np, self.sd = numpy, sd
@@ -440,6 +447,11 @@ class Ears:
         self._blocks: queue.Queue = queue.Queue()
         self.floor = 60.0  # the room's loudness, tracked while nobody speaks
         self.level = 0.0  # the last block's loudness (for a meter)
+        self.near = None  # the user's loudness at this microphone, once calibrated
+        self.far = far  # an utterance under this share of `near` is someone else
+        self.calibrating = threading.Event()
+        self.calibrated = threading.Event()
+        self.dropped = 0  # utterances dropped as too far away
         self._stop = threading.Event()
 
     def start(self):
@@ -455,6 +467,15 @@ class Ears:
     def stop(self):
         self._stop.set()
         self._stream.stop()
+
+    def calibrate(self, timeout: float = 12.0) -> float | None:
+        """Take the next sentence spoken as the user's voice at this microphone: its loudness
+        is what later utterances are measured against. Returns it, or None if nobody spoke."""
+        self.calibrated.clear()
+        self.calibrating.set()
+        self.calibrated.wait(timeout)
+        self.calibrating.clear()
+        return self.near if self.calibrated.is_set() else None
 
     def _loud(self, block: bytes) -> float:
         samples = self.np.frombuffer(block, dtype=self.np.int16).astype(self.np.float32)
@@ -488,6 +509,21 @@ class Ears:
             """Transcribe what was said (or take the early transcript) and report it."""
             nonlocal lead_in, lead_until
             began = time.monotonic()
+            if self.calibrating.is_set() and self.talk_key is None:
+                if voiced >= 10:  # a sentence, not a click: this is how loud the user is
+                    self.near = peak
+                    self.calibrated.set()
+                self.ended()
+                reset()
+                return
+            if self.near and self.talk_key is None and voiced >= 3 and \
+                    peak < self.far * self.near:
+                self.dropped += 1  # not the user: too quiet for this microphone
+                self.log(f"\r  (a voice too quiet to be you, at {peak / self.near:.0%} of "
+                         "your level: ignored)")
+                self.ended()
+                reset()
+                return
             if voiced >= 3:  # 90 ms of voice: a spoken "停" is that short (SGLive)
                 if guess is None:
                     box: dict = {}
@@ -504,9 +540,12 @@ class Ears:
                     reset()
                     return
                 if text:
+                    if self.near and self.talk_key is None:  # follow the user's own level
+                        self.near = 0.9 * self.near + 0.1 * max(peak, 0.5 * self.near)
                     self.heard(text, {"speech_s": round(len(speech) * BLOCK / RATE, 2),
                                       "wait_s": round(wait_s, 2),
-                                      "asr_ms": round((time.monotonic() - began) * 1000)})
+                                      "asr_ms": round((time.monotonic() - began) * 1000),
+                                      "peak": round(peak)})
                 elif box.get("error"):
                     self.log(f"  transcription failed: {box['error']}")
             self.ended()
@@ -533,7 +572,8 @@ class Ears:
                 self.log("  The microphone gives only silence: allow it for this terminal in "
                          "System Settings > Privacy & Security > Microphone.")
             closed = self.mouth is not None and self.mouth.open_air and \
-                self.mouth.speaking.is_set()
+                self.mouth.speaking.is_set() and not (
+                    self.talk_key is not None and self._key_down())  # the key cuts it off
             if closed:  # the agent's own voice: not a command
                 before = []
                 reset()
@@ -544,13 +584,21 @@ class Ears:
                     if not speech:
                         if self.mouth is not None:
                             self.mouth.stop()
+                        speech = before[-5:]  # the key often comes a moment after the voice
                         self.started()
                     speech.append(block)
                     voiced += level > max(self.floor * 2.0, 120.0)
+                    peak = max(peak, level)
+                    quiet_run = 0
                 elif speech:
-                    finish(0.0)  # let go: the utterance is over, with no silence to wait out
+                    speech.append(block)  # let go: the last word may still be sounding
+                    voiced += level > max(self.floor * 2.0, 120.0)
+                    quiet_run += 1
+                    if quiet_run >= 8 or level <= max(self.floor * 2.0, 120.0):
+                        finish(quiet_run * BLOCK / RATE)  # no silence to wait out
                 else:
                     self.floor = 0.95 * self.floor + 0.05 * level
+                    before = (before + [block])[-10:]
                 continue
 
             start_level = max(self.floor * 4.0, 200.0)  # 12 dB over the room

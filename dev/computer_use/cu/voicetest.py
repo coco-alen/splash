@@ -6,7 +6,11 @@ time; `cu live` runs them on the real desktop, so run this only when the Mac is 
 agent's own voice goes nowhere. The script covers a command, a sentence with a pause in it,
 a filler while a task runs, a correction that interrupts it, and a stop.
 
-    .venv/bin/python -m cu voicetest [cu live options, e.g. --all-apps]
+    .venv/bin/python -m cu voicetest [cu live options]
+
+The talk key is held (in software) for each sentence, as push-to-talk has it. With
+--open-mic the script is another: the sentence that calibrates the voice, a voice from
+across the room (quiet), two people talking near the microphone, then requests.
 
 Each printed line has the seconds since the start; "line:" rows say whether the hold (no
 action while the user speaks) was on when the line came up.
@@ -28,6 +32,14 @@ SCRIPT = [(6, "Open Calculator and work out thirty seven times forty nine."),
           (0.3, "No, put apples instead of milk."),
           (14, "Stop."),
           (4, None)]
+# (room noise before, words, loudness against the calibrated voice)
+OPEN_MIC = [(1.5, "Hello computer, this is my voice.", 1.0),
+            (3, "Did you see the game last night? It went to overtime.", 0.15),
+            (3, "Yeah, I told him the meeting moved to Friday.", 1.0),
+            (4, "Open my Edge.", 1.0),
+            (6, "Open Calculator and work out thirty seven times forty nine.", 1.0),
+            (3, "I think she is flying back on Tuesday.", 0.9),
+            (8, None, 1.0)]
 
 
 def _speech(text: str, seed: int):
@@ -63,7 +75,11 @@ def run(argv=None) -> int:
     from . import lines
     from .live import main
 
-    clips = [(gap, text, speech(text) if text else None) for gap, text in SCRIPT]
+    argv = list(argv or [])
+    script = OPEN_MIC if "--open-mic" in argv else [(*row, 1.0) for row in SCRIPT]
+    clips = [(gap, text, (speech(text) * loud).astype(np.int16) if text else None)
+             for gap, text, loud in script]
+    key = {"down": False}  # the talk key, held around each sentence
     start = time.monotonic()
 
     def mark(what):
@@ -100,7 +116,11 @@ def run(argv=None) -> int:
                 self.play(room(gap))
                 if x is not None:
                     mark(f"SPEAK start: {text}")
-                    self.play(x)
+                    self.play(x[:1600])  # the key goes down a moment after the voice
+                    key["down"] = True
+                    self.play(x[1600:-1600])
+                    key["down"] = False  # and is let go before the last sound ends
+                    self.play(x[-1600:])
                     mark(f"SPEAK end:   {text}")
             mark("script over")
             os.kill(os.getpid(), signal.SIGINT)
@@ -127,4 +147,6 @@ def run(argv=None) -> int:
         return run_line(self, line, *args, **kwargs)
 
     lines.LineAgent._do = logged
-    return main(list(argv or []))
+    from . import voice
+    voice.Ears._key_down = lambda self: key["down"]
+    return main(argv)

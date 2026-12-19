@@ -3,8 +3,13 @@
     python -m cu live
 
 It starts the Splash server if none answers, opens one session, and then takes
-commands until Ctrl+C: for now typed lines (voice comes next, LIVE.md). Between
-tasks the screen keeps streaming into the session, so a task starts from a
+commands until Ctrl+C, spoken or typed. You speak while holding the right Option
+key (push-to-talk); with --open-mic it listens all the time instead. A request
+that opens an app is carried out at once, with no model. Everything else goes to
+a hosted model (DeepSeek Fast on Inco) when an Inco key is found, which is sent
+screenshots of the app in front; with --local, or without a key, the local model
+does it all and nothing leaves the Mac. Between
+tasks the screen keeps streaming into the local session, so a task starts from a
 screen the model has already read. A new command stops the one running, before
 its next line; "stop" only stops. The session is kept from task to task ("now
 make it bold" works) and rebuilt, with notes of what was done, when it grows
@@ -24,7 +29,8 @@ import threading
 import time
 from pathlib import Path
 
-from . import control, guard
+from . import control, desktop, guard
+from .control import Refused
 from .do import DEFAULT_EXPERT, HARD_DENY, _has_sessions, _inco_key
 from .runner import Run
 
@@ -52,6 +58,18 @@ SPEECH_NOTE = (
     "say you will wait. Words that break off (\"open the browser and\") are the start of a "
     "request: do the part that is clear. If they are a new request, do it; only if they ask "
     "for nothing on the screen, reply with one done line.")
+# With an open microphone the room is heard too. The model is the last filter (after the
+# loudness of the voice): what is plainly not said to it gets this reply, and is dropped.
+NOT_FOR_ME = "not for me"
+OPEN_MIC_NOTE = (
+    "The microphone is open: it also hears people talking to each other, phone calls and "
+    "videos. If the newest words are not spoken to you (talk between people, half a sentence "
+    "about something else, words in a language that ask for nothing here), reply with "
+    f"exactly one line: done \"{NOT_FOR_ME}\". A request, a correction or a complaint about "
+    "what you did is spoken to you.")
+EXECUTOR = "deepseek-v4.1-flash:fast"
+TALK_KEYS = {"right-option": 61, "right-command": 54, "right-shift": 60, "fn": 63,
+             "f13": 105, "f18": 79, "f19": 80}
 # Backchannels are not requests (SGLive routes them to "ignore"): an utterance made only
 # of these words is dropped, however they are strung together ("Okay. Uh.", "嗯好的").
 FILLER_WORDS = {"uh", "um", "er", "erm", "ah", "oh", "eh", "huh", "mm", "mhm", "hmm", "hm",
@@ -140,6 +158,9 @@ class Live:
         self.spec = None  # words a task was started on at a pause, not final yet
         self.piece = None  # (words, when they ended) of the last utterance, for stitching
         self.discard = False  # the running task began on half a sentence: drop it
+        self.executor = None  # a hosted model's client: it carries out what is asked
+        self.executor_extra: dict = {}
+        self.open_mic = False  # other voices are heard too: the model may say "not for me"
 
     # --- commands in ---------------------------------------------------------------
 
@@ -252,12 +273,31 @@ class Live:
         try:
             self.current = text
             opening, instruction = self._opening(text)
-            outcome = self.agent.task(self.session, self.stream, instruction, record,
-                                      opening=[{"role": "user", "content": opening}])
+            self.agent.interrupt.clear()
+            opened = self._open_first(text, trace)
+            if opened and (opened["void"] or opened["refused"] or not opened["rest"]):
+                # the whole request, done without a model (or the sentence went on)
+                self.session.append([{"role": "user", "content": opening},
+                                     {"role": "assistant", "content": opened["line"]},
+                                     {"role": "user", "content": opened["result"]}],
+                                    prefill=True)
+                outcome = {"status": "stopped" if opened["void"] else
+                           "refused" if opened["refused"] else "success",
+                           "answer": opened["result"] if opened["refused"] else "",
+                           "steps": 0, "seconds": [], "counts": {"open_s": opened["seconds"]}}
+            else:
+                if opened:
+                    opening += (f'\nAlready done for the newest words: {opened["line"]} -> '
+                                f'{opened["result"]}. Go on from there with the rest.')
+                outcome = self._run(text, opening, instruction, record)
+                if opened:
+                    outcome.setdefault("counts", {})["open_s"] = opened["seconds"]
         finally:
             self.busy.clear()
         status, answer = outcome["status"], outcome.get("answer") or ""
         wall = time.time() - started
+        aside = status == "success" and \
+            re.sub(r"\W+", " ", answer).strip().lower() == NOT_FOR_ME
         if self.discard:  # begun on half a sentence; the whole one is next in the queue
             self.discard = False
             self.session.append([{"role": "assistant", "content": "(not started)"},
@@ -272,6 +312,12 @@ class Live:
                          "steps": outcome["steps"], "seconds": outcome["seconds"],
                          "consults": outcome.get("consults", []), "wall": round(wall, 1),
                          "counts": outcome.get("counts", {}), "trace": trace})
+        if aside:  # not said to the computer: nothing is kept of it, nothing is said
+            self.session.append([{"role": "assistant", "content": f'done "{NOT_FOR_ME}"'},
+                                 {"role": "user", "content": "Wait for the next task."}],
+                                prefill=True)
+            self.log("  (not spoken to the computer; ignored)")
+            return outcome
         self.notes.append(f'- "{text}": {status}' + (f" ({answer})" if answer else ""))
         self.last = (text, status, answer)
         self.said = (self.said + [(text, {"success": "done", "stopped": "stopped by the user"}
@@ -289,12 +335,82 @@ class Live:
                     for entry in trace)
         if status == "stopped" or (status == "success" and not answer and not acted):
             pass  # stopped by the user's own words, or nothing done and nothing to say
+        elif status == "success" and not answer and opened and not opened["rest"]:
+            pass  # the app is in front: that is the answer
+        elif status == "refused":
+            self.say(answer, "done")
         else:
             self.say(answer if status == "success" and answer else
                      {"success": "Done.", "out of turns": "I could not finish that."}
                      .get(status, "That did not work."), "done")
         self.log(f"  => {status} in {wall:.0f} s, {outcome['steps']} turns"
                  + (f": {answer}" if answer else ""))
+        return outcome
+
+    def _open_first(self, text: str, trace: list) -> dict | None:
+        """A request that begins by opening an app has the app opened here, the moment the
+        words are final: no model, no screenshot (a live session waited 6 s for "open my
+        Edge" three times, and each time the user's next words cancelled it). The guard's
+        rules are those of the model's own open line."""
+        found = desktop.spoken_open(text)
+        if not found:
+            return None
+        app, rest = found
+        line = f'open "{app}"'
+        out = {"line": line, "rest": rest, "void": False, "refused": False, "result": "",
+               "seconds": 0.0}
+        while self.agent.hold.is_set() and not self.agent.interrupt.is_set():
+            time.sleep(0.02)  # begun at a pause: wait until the words are final
+        if self.agent.interrupt.is_set():
+            out.update(void=True, result="(not run: the user went on speaking)")
+            return out
+        began = time.monotonic()
+        try:
+            out["result"] = self.agent.actor._open(app)
+        except Refused as error:
+            out.update(refused=True, result=str(error))
+        except Exception as error:  # the app did not come up: the model may find a way
+            self.log(f"  (open {app}: {error})")
+            return None
+        out["seconds"] = round(time.monotonic() - began, 2)
+        self.log(f"  {line} -> {out['result'].split(':')[0]}  [{out['seconds']} s, no model]")
+        trace.append({"step": "open", "seconds": out["seconds"], "action": {"lines": [line]},
+                      "content": line, "result": out["result"]})
+        if out["refused"] and rest:
+            return None  # the model reads the refusal as its own and finds another way
+        return out
+
+    def _run(self, text: str, opening: str, instruction: str, record) -> dict:
+        """The request to the model that carries it out: the hosted one when there is one
+        and the app in front may be shown to it, else the local one."""
+        local = [{"role": "user", "content": opening}]
+        if self.executor is None:
+            return self.agent.task(self.session, self.stream, instruction, record,
+                                   opening=local)
+        from . import remote
+        from .lines import system_prompt
+        if remote.private_front():  # nothing of this app may go out: the local model acts
+            self.log("  (a private app is in front: the local model does this one)")
+            return self.agent.task(self.session, self.stream, instruction, record,
+                                   opening=local)
+        began = time.monotonic()
+        self.stream.pause()
+        session = remote.RemoteSession(self.executor, [
+            {"role": "system", "content": system_prompt(self.anywhere, "", True, True)}],
+            **self.executor_extra)
+        self.stream.filter, self.agent.text_share = remote.view, remote.shown
+        getattr(self.agent, "_describe_cache", {}).clear()
+        try:
+            outcome = self.agent.task(session, self.stream, instruction, record,
+                                      opening=local)
+        finally:
+            self.stream.filter = self.agent.text_share = None
+            getattr(self.agent, "_describe_cache", {}).clear()
+        outcome.setdefault("counts", {})["executor"] = self.executor.model
+        # the local session is told, so a private app's task later knows what went before
+        self.session.append([{"role": "user", "content": f'The user said: "{text}". Another '
+                              "agent carried that out."}], prefill=True)
+        self.log(f"  ({self.executor.model}: {time.monotonic() - began:.1f} s)")
         return outcome
 
     def _opening(self, text: str) -> tuple[str, str]:
@@ -313,7 +429,8 @@ class Live:
         self.revising = None
         lines = "".join(f'- "{words}" ({how})\n' for words, how in said[-5:])
         opening = ("What the user has said (speech transcripts, oldest first):\n"
-                   f'{lines}- "{text}" (now)\n{SPEECH_NOTE}\n{HOW}')
+                   f'{lines}- "{text}" (now)\n{SPEECH_NOTE}\n'
+                   + (OPEN_MIC_NOTE + "\n" if self.open_mic else "") + HOW)
         instruction = f'{before} (then the user said: "{text}")' if before and unfinished \
             else text
         return opening, instruction
@@ -367,10 +484,19 @@ def main(argv=None):
     p.add_argument("--model-port", type=int, default=8101)
     p.add_argument("--model", default=MODEL, help="the model to serve if no server is up")
     p.add_argument("--port", type=int, default=8765, help="dashboard port")
-    p.add_argument("--all-apps", action="store_true",
-                   help="let the agent use every app except terminals, code editors, password, "
-                        "installer and system apps; it still never deletes, sends, pays, "
-                        "installs or signs in, and private apps' screens never go to the expert")
+    p.add_argument("--all-apps", action="store_true", help=argparse.SUPPRESS)  # the default
+    p.add_argument("--few-apps", action="store_true",
+                   help="only Finder, TextEdit, Calculator, Preview, Numbers, Pages and "
+                        "Keynote. Otherwise the agent uses every app except terminals, code "
+                        "editors, password, installer and system apps; it never deletes, "
+                        "sends, pays, installs or signs in")
+    p.add_argument("--executor", metavar="MODEL", default=EXECUTOR,
+                   help="the hosted model on Inco that carries out the requests (default "
+                        "%(default)s; kimi-k3.1-pro:fast is the other). It is sent "
+                        "screenshots of the app in front, never of mail, messages, notes, "
+                        "photos or password apps. Needs the Inco key")
+    p.add_argument("--local", action="store_true",
+                   help="the local model carries out the requests: nothing leaves the Mac")
     p.add_argument("--allow", action="append", default=[], metavar="APP",
                    help="another app the agent may use (its name as the Dock shows it)")
     p.add_argument("--sandbox", action="store_true", help="edit files only in ~/cu-sandbox")
@@ -388,9 +514,16 @@ def main(argv=None):
     p.add_argument("--speech-speed", type=float, default=1.8,
                    help="how much faster than the model speaks the voice plays, pitch kept "
                         "(default 1.8)")
-    p.add_argument("--push-to-talk", action="store_true",
-                   help="listen only while the right Option key is held, and act the moment "
-                        "it is let go: no silence to wait out, nothing heard by accident")
+    p.add_argument("--push-to-talk", action="store_true", help=argparse.SUPPRESS)  # default
+    p.add_argument("--talk-key", choices=sorted(TALK_KEYS), default="right-option",
+                   help="the key held while you speak (default %(default)s): only then does "
+                        "it listen, and it acts the moment the key is let go")
+    p.add_argument("--open-mic", action="store_true",
+                   help="listen all the time instead of push-to-talk. It first learns your "
+                        "voice's loudness from one sentence, then drops voices much quieter "
+                        "(other people, a video), and the model drops words not said to it")
+    p.add_argument("--no-calibration", action="store_true",
+                   help="with --open-mic: skip the sentence that learns your voice's level")
     p.add_argument("--omni", metavar="PATH", help="the splash-omni command, if not on PATH")
     p.add_argument("--asr-port", type=int, default=8178)
     p.add_argument("--tts-port", type=int, default=8179)
@@ -402,7 +535,7 @@ def main(argv=None):
     if not ApplicationServices.AXIsProcessTrusted():
         sys.exit("This needs Accessibility permission for the app running this terminal: "
                  "System Settings > Privacy & Security > Accessibility.")
-    if args.all_apps:
+    if not args.few_apps:
         guard.allow_all()
     for app in args.allow:
         if app in HARD_DENY:
@@ -448,6 +581,21 @@ def main(argv=None):
             mouth = Mouth(args.tts_port, args.voice, args.language, speed=args.speech_speed)
             agent.say = mouth.say
     live = Live(agent, run, g.anywhere, say=mouth.say if mouth else None)
+    if args.local or not key:
+        print("The local model carries out the requests"
+              + ("." if args.local else ": no Inco key ($INCO_API_KEY or ~/.config/inco.env) "
+                 "for the hosted one."))
+    else:
+        if args.executor.endswith(":xfast"):
+            sys.exit("The :xfast models are not used; pass a :fast one.")
+        live.executor = Client(None, None, 400, url="https://api.inco.ai/v1", api_key=key,
+                               model=args.executor, timeout=60)
+        live.executor_extra = {"thinking": {"type": "disabled"}}
+        run.meta["executor"] = args.executor
+        run._write_meta()
+        print(f"Executor: {args.executor} on Inco. It is sent screenshots of the app in "
+              "front (never of mail, messages, notes, photos or password apps); --local "
+              "keeps everything on this Mac.")
     if voice:
         import json
 
@@ -464,6 +612,8 @@ def main(argv=None):
 
         def speaking():  # SGLive: no action starts while the user speaks
             agent.hold.set()
+            if not args.open_mic:
+                print("\r  listening...", end="", flush=True)
 
         def partial(text):
             print(f"\r  ... {text[-90:]}", end="", flush=True)
@@ -473,12 +623,21 @@ def main(argv=None):
             if live.spec is None:  # an early start still waits for its final words
                 agent.hold.clear()
 
+        live.open_mic = args.open_mic
+        key_name = args.talk_key.replace("-", " ")
         ears = Ears(args.asr_port, heard, started=speaking, ended=ended, mouth=mouth,
                     language=args.language, partial=partial, maybe=live.maybe,
-                    talk_key=61 if args.push_to_talk else None).start()  # 61: right Option
-        print(("Hold the right Option key and speak; let go when done. "
-               if args.push_to_talk else "Listening: say a task. ") + "\"Stop\" stops one. "
-              + ("" if mouth is None or not mouth.open_air else
+                    talk_key=None if args.open_mic else TALK_KEYS[args.talk_key]).start()
+        if args.open_mic and not args.no_calibration:
+            print("Calibrating: say one sentence in your normal voice, such as "
+                  "\"hello computer, this is my voice\"...", flush=True)
+            level = ears.calibrate()
+            print(f"  Your voice is at {level:.0f} here (the room at {ears.floor:.0f}); "
+                  f"voices under {ears.far:.0%} of that are ignored." if level else
+                  "  Nobody spoke: every voice is listened to.", flush=True)
+        print((f"Hold the {key_name} key and speak; let go when done. "
+               if not args.open_mic else "Listening: say a task. ") + "\"Stop\" stops one. "
+              + ("" if mouth is None or not mouth.open_air or not args.open_mic else
                  "(On the Mac's speakers I cannot hear you while I speak; headphones lift "
                  "that.)"))
 
