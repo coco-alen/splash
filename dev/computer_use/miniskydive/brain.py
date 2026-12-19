@@ -65,10 +65,15 @@ MASKED = ("- Screenshots show only the windows of the app in front; everything e
 OWN = "Splash Skydive"  # the assistant's own app: its bar and settings are never the target
 
 
+_FRONT_MEMO: list = [None]
+
+
 def front_app() -> tuple[str, int]:
     """The app the user is working in: the one in front, or, when the assistant's own window
     is in front (its bar was typed into, its settings are open), the app right behind it.
     With its Settings window in front, "search for ..." was once typed into that window."""
+    if _FRONT_MEMO[0] is not None:  # (within one State line: asked once, not six times)
+        return _FRONT_MEMO[0]
     name, pid = guard.frontmost()
     if name != OWN:
         return name, pid
@@ -672,17 +677,26 @@ def proven(cmd) -> str:
 
 
 def state_line() -> str:
+    try:
+        return _state_line()
+    finally:
+        _FRONT_MEMO[0] = None
+
+
+def _state_line() -> str:
     """The front app, its front window's tabs (numbered as select_tab and close_tab take
     them), its window count and the other open apps."""
     from cu.desktop import app_state
     try:
-        name = front_app()[0]
+        # The line is written for every turn of the model, on its way to the model: it was
+        # 0.33-0.41 s (the front app asked six times, and a 0.12 s second look for tabs that
+        # was needed only before Finder stopped being asked for page elements).
+        _FRONT_MEMO[0] = None
+        _FRONT_MEMO[0] = front_app()
+        name = _FRONT_MEMO[0][0]
         rest = re.sub(r"\. (Tabs of the front .*? window, left to right: .*?\)|The front .*? "
                       r"window has one tab)(?=\. |$)", "", app_state(), flags=re.S)
         tabs = front_tabs()
-        if not tabs:
-            time.sleep(0.12)
-            tabs = front_tabs()  # (asked again: an empty answer once hid a window's tabs)
         listed = ""
         if len(tabs) > 1:
             shown = "; ".join(f"{i} {t[1][:40]!r}" + (" (current)" if t[2] else "")
