@@ -511,6 +511,25 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             im.save(buf, format="JPEG", quality=60)
             return Response(buf.getvalue(), media_type="image/jpeg")
 
+    async def app_text(req: Request) -> JSONResponse:
+        """A typed request through the connected app's session, as if typed in its bar
+        (for tests: the app's frames, executor and overlay are all in play)."""
+        body = await req.json()
+        text = str(body.get("text", "")).strip()
+        live = list(sessions._app_sessions.values())
+        if not text or not live:
+            return JSONResponse({"error": "no text" if not text else "no app is connected"}, status_code=400)
+        session = live[-1]
+        await session._start_task(text, source="text")
+        task = session.runtime._active_task
+        if body.get("wait", True) and task is not None:
+            try:
+                result = await task
+            except BaseException as exc:
+                result = {"status": f"stopped: {exc.__class__.__name__}"}
+            return JSONResponse({"status": result.get("status"), "steps": len(result.get("steps") or [])})
+        return JSONResponse({"status": "started"})
+
     async def voice_status(_req: Request) -> JSONResponse:
         return JSONResponse(rt.voice.status())
 
@@ -545,6 +564,7 @@ def create_app(cfg: AppConfig | None = None, *, runtime: SkyDiveRuntime | None =
             Route("/v1/input/text", input_text, methods=["POST"]),
             Route("/v1/input/audio", input_audio, methods=["POST"]),
             Route("/v1/control/stop", control_stop, methods=["POST"]),
+            Route("/v1/app/text", app_text, methods=["POST"]),
             Route("/v1/voice", voice_status, methods=["GET"]),
             Route("/v1/voice", voice_calibrate, methods=["POST"]),
             WebSocketRoute("/v1/stream", stream_ws),

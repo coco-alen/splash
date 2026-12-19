@@ -574,6 +574,8 @@ class SkydiveAppSession:
             fresh_frame_provider=self._capture_fresh_frame,
         )
         self.runtime.on_event(self._on_runtime_event)
+        if getattr(base_runtime, "event_log", None) is not None:
+            self.runtime.on_event(base_runtime.event_log)  # timed lines in the brain's log
 
     def _now(self) -> float:
         return round(time.monotonic() - self._t0, 6)

@@ -546,7 +546,8 @@ def main(argv=None) -> int:
         args.slow = HOSTED[0] if inco_key() else None
     print(f"models: fast {args.fast}, slow {args.slow or args.fast}", flush=True)
     rt = runtime(args.fast, args.slow, args.memory, args.guarded, args.asr, stock=args.stock)
-    rt.on_event(log(time.monotonic()))
+    rt.event_log = log(time.monotonic())
+    rt.on_event(rt.event_log)
     if args.mode == "serve":
         import uvicorn
         from skydive_agent.api.server import create_app
