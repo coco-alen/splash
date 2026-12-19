@@ -181,7 +181,8 @@ def type_target() -> str | None:
     width, height = screen_points()
     fields = [e for e in Table(width, height, limit=800, budget=10 ** 7).read(pid)
               if e.role in TEXT_ROLES and e.enabled and e.frame[2] > 20 and e.frame[3] > 8
-              and 0 <= e.frame[0] < width and 60 <= e.frame[1] < height]  # (not the address bar)
+              and 0 <= e.frame[0] < width and 60 <= e.frame[1] < height
+              and not re.search(r"address|地址|url|search bar", e.label or "", re.I)]  # (the page's own)
     if len(fields) == 1:
         control.click(*fields[0].center)
         time.sleep(0.15)
@@ -221,13 +222,9 @@ def with_state():
     from skydive_agent.context.memory import SharedKVCacheMemory32K
     if getattr(SkyDiveRuntime, "_splash", False):
         return
-    append = SharedKVCacheMemory32K.append_user
-
-    def append_user(self, text, **kwargs):
-        if text.startswith("[MODE:") and threading.current_thread() is threading.main_thread():
-            text = text + "\n" + state_line()
-        return append(self, text, **kwargs)
-    SharedKVCacheMemory32K.append_user = append_user
+    def suffix():  # (which app is in front is only current on the main thread)
+        return state_line() if threading.current_thread() is threading.main_thread() else ""
+    SharedKVCacheMemory32K.turn_suffix = staticmethod(suffix)
 
     # The local model sometimes writes `say "..." and done "..."` on one line, which the
     # parser takes as one long reply (shown, and spoken): split it back into two commands.
@@ -371,6 +368,16 @@ class Llm(UnifiedDualModeLLM):
             payload["thinking"] = {"type": "disabled"}
         return payload
 
+    async def judge(self, prompt: str) -> str:
+        """One word from the fast model on a text-only question (about 0.15 s locally)."""
+        payload = {"model": self.cfg.model, "messages": [{"role": "user", "content": prompt}],
+                   "max_tokens": 6, "temperature": 0,
+                   "chat_template_kwargs": {"enable_thinking": False}}
+        if self.cfg.base_url == INCO:
+            payload["thinking"] = {"type": "disabled"}
+        reply = await self._client.post(self._endpoint(), headers=self._headers(), json=payload)
+        return str(reply.json()["choices"][0]["message"].get("content") or "")
+
     async def reflect_low_thinking(self, messages):
         if self.slow is None:
             return await super().reflect_low_thinking(messages)
@@ -497,7 +504,7 @@ class Guarded:
 
 
 def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool = False,
-            asr: str = "omni", asr_port: int = 8178, stock: bool = False) -> SkyDiveRuntime:
+            asr: str = "omni", asr_port: int = 0, stock: bool = False) -> SkyDiveRuntime:
     """MiniSkydive's runtime as it ships (its own capture, executor, prompt and shell tool),
     with only the endpoints chosen here. `guarded` puts cu's guard and mask around it."""
     import copy
@@ -511,9 +518,22 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
         slow_llm = (Verifier if slow_cfg.base_url == INCO else UnifiedDualModeLLM)(slow_cfg)
     hosted = INCO in (cfg.llm.base_url, slow_llm.cfg.base_url if slow_llm else "")
     if asr == "omni":  # else its built-in SenseVoice
-        cfg.asr.mode, cfg.asr.model = "http", "mlx-community/Qwen3-ASR-0.6B-4bit"
-        cfg.asr.endpoint = f"http://127.0.0.1:{asr_port}/v1/audio/transcriptions"
-        cfg.asr.api_key_cleared = True
+        # Qwen3-ASR 1.7B (4-bit) where it is served: "Edge浏览器" and "Downloads 文件夹" right
+        # where the 0.6B heard "A H浏览器" and "Download 的子文件夹", at 0.1-0.25 s a sentence
+        # against 0.05; else the 0.6B.
+        for port in ((asr_port,) if asr_port else (8182, 8178)):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=3) as r:
+                    served = json.load(r)["data"][0]["id"]
+            except (OSError, ValueError, KeyError, IndexError):
+                continue
+            cfg.asr.mode, cfg.asr.model = "http", served
+            cfg.asr.endpoint = f"http://127.0.0.1:{port}/v1/audio/transcriptions"
+            cfg.asr.api_key_cleared = True
+            print(f"speech: {served} on {port}", flush=True)
+            break
+        else:
+            print("speech: Splash Omni is not up (8182, 8178): the built-in SenseVoice", flush=True)
     cfg.context.runs_dir = str(HERE.parent / "runs" / "miniskydive")
     cfg.context.prefill_on_rollover = not hosted
     cfg.context.desktop_memory_id = memory  # its history on disk, carried across runs
@@ -529,6 +549,7 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
         # The local model either gets there in a few steps or flounders (Finder's dialogs):
         # after five without `done` the planner takes over with exact commands.
         agent.fast_burst_max_steps = 5
+        agent.speculate_on_speech = True  # (see SkyDiveRuntime.speculate)
         from cu import capture
         capture.EXCLUDE.add("ai.inco.splash-skydive")  # its own bar is not what the user works on
         SkyDiveRuntime.direct_frame = staticmethod(frames(False, agent.watch_max_edge,

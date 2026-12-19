@@ -101,6 +101,9 @@ class SkyDiveRuntime:
         self._latest_frame: ScreenFrame | None = None
         self._seen_frame: ScreenFrame | None = None  # the newest screenshot in the model's history
         self._priming: bool = False
+        self._spec: dict[str, Any] | None = None       # a first step worked out ahead of the request
+        self._spec_key: str = ""
+        self._spec_task: asyncio.Task[None] | None = None
         self.last_task_acted: bool = False  # the last request did or said something
         self._initial_frame_recorded: bool = False
         self._frame_seq: int = getattr(self.history, "last_frame_seq", 0)
@@ -598,6 +601,97 @@ class SkyDiveRuntime:
                     triggered.append({"text": asr_ev.text, **info})
         return triggered
 
+    def _request_turn(self, goal: str, source: str, seen_seq: int | None, attach: ScreenFrame | None) -> str:
+        seen_note = (
+            f"The screen has not changed: the latest screenshot above (seq={seen_seq}) is the current screen.\n"
+            if seen_seq is not None else ""
+        )
+        if attach is None:
+            res_note = ""
+        elif self.cfg.agent.coord_space == "pixel":
+            res_note = f"Screenshot resolution: {attach.width}x{attach.height} pixels (X in 0..{attach.width}, Y in 0..{attach.height}).\n"
+        else:
+            res_note = "Coordinates: normalized 0..1000.\n"
+        return (
+            f"[MODE: FAST_ACTION]\n"
+            f"Timestamp: {format_ts()}\n"
+            f"New user request ({source}): {goal}\n"
+            f"{seen_note}"
+            f"{res_note}"
+            f"Step: 1/{self.cfg.agent.max_steps_per_task}\n"
+            + _FAST_OUTPUT
+        )
+
+    @staticmethod
+    def _spoken(text: str) -> str:
+        """A transcript reduced to its words: what was heard at the pause and at the end of
+        the sentence differ in punctuation at most."""
+        import re as _re
+        return _re.sub(r"[\W_]+", "", text or "").lower()
+
+    async def speculate(self, text: str, *, source: str = "voice") -> bool:
+        """Work out the reply to `text` before it is known to be the whole request (it was
+        transcribed at a pause, while the hangover still waits for more speech). Nothing is
+        done and nothing enters the history: if the request turns out to be these words, its
+        first step is already written and runs at once; otherwise this is dropped. Needs the
+        screen primed (`prime_frame`), so that the words are all the model has to read."""
+        key = self._spoken(text)
+        if not key or not self.is_idle or self._priming:
+            return False
+        if self._spec is not None and self._spec["key"] == key:
+            return True
+        if self._spec_task is not None and not self._spec_task.done():
+            if self._spec_key == key:
+                return True
+            self._spec_task.cancel()
+        if self._seen_frame is None or not self.memory.has_frame(self._seen_frame.seq):
+            return False
+        self._spec, self._spec_key = None, key
+        turns = len(self.memory._turns)
+        seq = self._seen_frame.seq
+        turn_text = self.memory.decorate(self._request_turn(text.strip(), source, seq, None))
+        messages = self.memory.messages() + [self.memory._format_message("user", turn_text, None)]
+
+        async def _run() -> None:
+            t0 = time.perf_counter()
+            raw = ""
+            try:
+                async for delta in self.llm.stream_fast_action(messages):
+                    raw += delta
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                print(f"[AHEAD] failed: {exc}", flush=True)
+                return
+            if self._spec_key == key and len(self.memory._turns) == turns:
+                self._spec = {"key": key, "text": turn_text, "raw": raw, "turns": turns, "seq": seq}
+                print(f"[AHEAD] {(time.perf_counter() - t0) * 1000:.0f} ms, ready before the sentence was over: {text.strip()!r} -> {raw.strip()[:80]!r}", flush=True)
+
+        self._spec_task = asyncio.create_task(_run())
+        return True
+
+    async def addressed(self, text: str, doing: str) -> bool:
+        """While a task runs: is this speech for the assistant (a new request, a correction,
+        "stop"), or other talk that must not cancel the task? A video playing nearby cancelled
+        every task in the user's session. When it cannot be judged, it is for the assistant."""
+        import re as _re
+        if _re.search(r"\b(stop|cancel|wait|no|undo)\b|停|别|不要|不对|不是|取消|等一下|算了|错了", text, _re.IGNORECASE):
+            return True
+        judge = getattr(self.llm, "judge", None)
+        if judge is None:
+            return True
+        try:
+            answer = await asyncio.wait_for(judge(
+                "A voice assistant that controls the user's computer is in the middle of this task: "
+                f"{doing!r}.\nIts microphone just heard: {text!r}\n"
+                "Is that the user speaking TO the assistant (a new request, a correction, a question for it, "
+                "an answer to it)? Or is it OTHER talk (people talking to each other, a video or a call, "
+                "the user thinking aloud, a fragment that asks for nothing)?\nAnswer with one word: ASSISTANT or OTHER."
+            ), timeout=2.5)
+        except Exception:
+            return True
+        return "OTHER" not in answer.upper()
+
     async def prime_frame(self) -> bool:
         """The screen as it is now, put into the model's history and its KV cache while the
         user is still speaking: the request that follows then costs only its words (about
@@ -751,6 +845,10 @@ class SkyDiveRuntime:
             self.last_action_finished_at = time.monotonic()
             print(f"[EARLY INSTANT] {res.elapsed_ms:.1f}ms -> {instant_cmd.raw}", flush=True)
             return {"status": "early_acted", "partial": text, "instant": True, "actions": [res.to_dict()]}
+
+        if self.cfg.agent.speculate_on_speech:
+            started = await self.speculate(text)
+            return {"status": "speculating" if started else "skipped", "partial": text}
 
         # 2. If an earlier LLM partial is still in-flight, queue the newest partial so it fires right after
         if self._state == "early_acting" and self._active_task is not None and not self._active_task.done():
@@ -1043,6 +1141,24 @@ class SkyDiveRuntime:
             if not self._priming:
                 break
             await asyncio.sleep(0.025)
+        spec: dict[str, Any] | None = None
+        if not proactive_watch and not early_partial and not instant_clear:
+            key = self._spoken(goal)
+            if self._spec_task is not None and not self._spec_task.done():
+                if self._spec_key == key:  # being worked out right now: a moment more
+                    try:
+                        await asyncio.wait_for(asyncio.shield(self._spec_task), timeout=1.5)
+                    except Exception:
+                        pass
+                else:
+                    self._spec_task.cancel()
+            if (
+                self._spec is not None and self._spec["key"] == key
+                and self._spec["turns"] == len(self.memory._turns)
+                and self._seen_frame is not None and self._spec["seq"] == self._seen_frame.seq
+            ):
+                spec = self._spec
+            self._spec, self._spec_key = None, ""
         frame_seen = False
         if (
             not instant_clear and not proactive_watch and not early_partial
@@ -1058,6 +1174,8 @@ class SkyDiveRuntime:
             if frame_seen:
                 initial_frame = self._seen_frame
                 self._latest_frame = self._seen_frame
+        if not frame_seen:
+            spec = None  # the screen moved on: what was worked out was for another screen
 
         step = 0
         said_in_task = False
@@ -1179,18 +1297,10 @@ class SkyDiveRuntime:
                     )
                 elif step == 1:
                     attach_frame = None if frame_seen else initial_frame
-                    seen_note = (
-                        f"The screen has not changed: the latest screenshot above (seq={initial_frame.seq}) is the current screen.\n"
-                        if frame_seen and initial_frame is not None else ""
-                    )
-                    fast_user_text = (
-                        f"[MODE: FAST_ACTION]\n"
-                        f"Timestamp: {format_ts()}\n"
-                        f"New user request ({source}): {goal}\n"
-                        f"{seen_note}"
-                        f"{_res_note(attach_frame)}"
-                        f"Step: {step}/{self.cfg.agent.max_steps_per_task}\n"
-                        + _FAST_OUTPUT
+                    fast_user_text = spec["text"] if spec is not None else self._request_turn(
+                        goal, source,
+                        initial_frame.seq if frame_seen and initial_frame is not None else None,
+                        attach_frame,
                     )
                 elif not from_reflect:
                     # Fast closed-loop continuation: feed the freshly captured post-action screenshot
@@ -1297,6 +1407,7 @@ class SkyDiveRuntime:
                     extra_frames=attach_extra_frames or None,
                     tag="initial_fast_action" if pin_turn else f"fast_prompt_step_{step}",
                     pinned=pin_turn,
+                    verbatim=(step == 1 and spec is not None),
                 )
                 if evicted_fast:
                     st = self.memory.stats()
@@ -1330,6 +1441,10 @@ class SkyDiveRuntime:
                                 simulated=True,
                             )
                             step_results.append(res)
+                            continue
+                        if any(not r.ok for r in step_results) and cmd.verb not in ("say", "escalate"):
+                            # What follows a failure in the same turn was written without knowing
+                            # of it ("type" failed, yet "press enter" and "done" went ahead).
                             continue
                         await self._emit("action.emit", step=step, raw=cmd.raw, verb=cmd.verb, args=cmd.args)
                         if cmd.verb == "wait":
@@ -1401,7 +1516,11 @@ class SkyDiveRuntime:
                                     cmd_queue.put_nowait(ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"'))
                             cmd_queue.put_nowait(cmd)
 
-                        async for delta in self.llm.stream_fast_action(action_messages):
+                        async def _ahead():  # the step worked out before the sentence was over
+                            yield spec["raw"]
+
+                        stream = _ahead() if (step == 1 and spec is not None) else self.llm.stream_fast_action(action_messages)
+                        async for delta in stream:
                             if self._cancel_event.is_set():
                                 break
                             raw_chunks.append(delta)

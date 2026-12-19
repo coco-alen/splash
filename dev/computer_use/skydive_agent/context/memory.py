@@ -189,12 +189,15 @@ class SharedKVCacheMemory32K:
         tag: str = "",
         pinned: bool = False,
         ts: float | None = None,
+        verbatim: bool = False,
     ) -> bool:
         """Append a user message, ensuring strict user/assistant alternation.
         Returns True if a 32K block compaction/eviction occurred."""
         if self._turns and self._turns[-1].role == "user":
             # Keep strict alternation if a previous turn was interrupted before assistant replied.
             self._turns.append(MemoryTurn(role="assistant", text="(interrupted before reply)", tag="interrupted"))
+        if not verbatim:
+            text = self.decorate(text)
         stamp = format_ts(ts)
         stamped = text if text.startswith("[") else f"[{stamp}] {text}"
         self._turns.append(
@@ -408,6 +411,20 @@ class SharedKVCacheMemory32K:
         if text:  # after the images: a frame can then be in the KV cache before the words are known
             parts.append({"type": "text", "text": text})
         return {"role": role, "content": parts}
+
+    # What is added to each mode turn (the brain sets it: the State line read from the system).
+    turn_suffix = None
+
+    def decorate(self, text: str) -> str:
+        suffix = type(self).turn_suffix
+        if suffix is not None and text.startswith("[MODE:"):
+            try:
+                extra = suffix()
+            except Exception:
+                extra = ""
+            if extra:
+                return text + "\n" + extra
+        return text
 
     def has_frame(self, seq: int) -> bool:
         """Whether the screenshot `seq` is still in the conversation the model is sent."""

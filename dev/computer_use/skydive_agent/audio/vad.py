@@ -24,9 +24,12 @@ def rms_dbfs(pcm16: bytes) -> float:
     return 20.0 * math.log10(math.sqrt(mean_sq) / 32768.0)
 
 
+PAUSE_MS = 96.0  # of silence, after which a pause is reported (the hangover is 300)
+
+
 @dataclass(frozen=True)
 class VADEvent:
-    kind: Literal["speech_start", "speech_chunk", "speech_partial", "speech_end"]
+    kind: Literal["speech_start", "speech_chunk", "speech_partial", "speech_pause", "speech_end"]
     pcm: bytes
     duration_ms: float
     speech_prob: float | None = None
@@ -275,7 +278,12 @@ class SileroVAD:
                     self._last_partial_ms = total_ms
                     events.append(VADEvent("speech_partial", bytes(self._utterance), total_ms, prob))
             else:
+                before = self._silence_ms
                 self._silence_ms += self._window_ms
+                if before < PAUSE_MS <= self._silence_ms < self.cfg.hangover_ms:
+                    # The voice has just stopped: probably the end of the sentence. What was
+                    # said can be understood now, while the hangover still waits for more.
+                    events.append(VADEvent("speech_pause", bytes(self._utterance), total_ms, prob))
                 if self._silence_ms >= self.cfg.hangover_ms:
                     full = bytes(self._utterance)
                     self._in_speech = False

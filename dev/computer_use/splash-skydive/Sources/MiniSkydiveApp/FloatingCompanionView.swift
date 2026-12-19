@@ -593,13 +593,13 @@ struct FloatingCompanionView: View {
                 Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 6) {
                     GridRow {
                         Text("ASR URL").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        TextField("http://127.0.0.1:8178/v1/audio/transcriptions", text: $vm.asrEndpoint)
+                        TextField("http://127.0.0.1:8182/v1/audio/transcriptions", text: $vm.asrEndpoint)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 11.5, design: .monospaced))
                     }
                     GridRow {
                         Text("ASR Model").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                        TextField("mlx-community/Qwen3-ASR-0.6B-4bit", text: $vm.asrModel)
+                        TextField("mlx-community/Qwen3-ASR-1.7B-4bit", text: $vm.asrModel)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(size: 11.5, design: .monospaced))
                     }

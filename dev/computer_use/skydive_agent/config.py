@@ -143,6 +143,9 @@ class AgentConfig:
     early_action_on_partial: bool = True
     early_action_min_chars: int = 3
     early_action_max_per_utterance: int = 5
+    # Work out the reply to what has been heard so far, without acting or recording it
+    # (in place of MiniSkydive's speculative step, which entered the history each time).
+    speculate_on_speech: bool = False
     # Slow-model memory recall & controlled bash tool loop
     allow_slow_bash: bool = True
     slow_bash_timeout_s: float = 30.0

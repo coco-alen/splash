@@ -119,8 +119,8 @@ final class MiniSkydiveViewModel: ObservableObject {
     @Published var hasSavedLLMToken: Bool = false
 
     @Published var asrMode: String = "local" // "local" | "http"
-    @Published var asrEndpoint: String = "http://127.0.0.1:8178/v1/audio/transcriptions"
-    @Published var asrModel: String = "mlx-community/Qwen3-ASR-0.6B-4bit"
+    @Published var asrEndpoint: String = "http://127.0.0.1:8182/v1/audio/transcriptions"
+    @Published var asrModel: String = "mlx-community/Qwen3-ASR-1.7B-4bit"
     @Published var asrTokenInput: String = ""
     @Published var hasSavedASRToken: Bool = false
 
@@ -156,8 +156,8 @@ final class MiniSkydiveViewModel: ObservableObject {
         self.llmBaseURL = defaults.string(forKey: "ms.saved.llmBaseURL") ?? ""
         self.llmModel = defaults.string(forKey: "ms.saved.llmModel") ?? ""
         self.asrMode = defaults.string(forKey: "ms.saved.asrMode") ?? "http"
-        self.asrEndpoint = defaults.string(forKey: "ms.saved.asrEndpoint") ?? "http://127.0.0.1:8178/v1/audio/transcriptions"
-        self.asrModel = defaults.string(forKey: "ms.saved.asrModel") ?? "mlx-community/Qwen3-ASR-0.6B-4bit"
+        self.asrEndpoint = defaults.string(forKey: "ms.saved.asrEndpoint") ?? "http://127.0.0.1:8182/v1/audio/transcriptions"
+        self.asrModel = defaults.string(forKey: "ms.saved.asrModel") ?? "mlx-community/Qwen3-ASR-1.7B-4bit"
         self.hasSavedLLMToken = KeychainStore.load(account: llmKeyAccount) != nil
         self.hasSavedASRToken = KeychainStore.load(account: asrKeyAccount) != nil
 

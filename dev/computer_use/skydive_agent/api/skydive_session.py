@@ -508,6 +508,7 @@ class SkydiveAppSession:
         self.live_on: bool = True
         self.voice = base_runtime.voice
         self._injecting: bool = False
+        self._at_pause: dict[str, Any] | None = None  # the transcript being taken at a pause
         self._speech_started_at: float = 0.0
         self._speech_ended_at: float = 0.0
         self._last_final: tuple[str, float] = ("", 0.0)
@@ -930,23 +931,70 @@ class SkydiveAppSession:
         t = asyncio.create_task(_run_partial())
         self._partial_asr_task = t
 
-    def _spawn_asr_job(self, pcm16k: bytes) -> None:
+    def _joined(self, transcript: str, started: float) -> str:
+        """`transcript` with the sentence before it, when it carries that sentence on: a pause
+        inside a sentence ends the utterance (300 ms), and what comes within 1.6 s is the same
+        request going on. Not after a request that has been carried out."""
+        earlier, ended = self._last_final
+        finished = self.runtime.is_idle and self.runtime.last_task_acted
+        if earlier and started - ended < 1.6 and len(earlier) < 200 and not finished:
+            return f"{earlier.rstrip()} {transcript}"
+        return transcript
+
+    def _spawn_pause_job(self, pcm16k: bytes, gen: int) -> None:
+        """The voice has just stopped (0.1 s of silence): transcribe what was said and let
+        the model work out its reply during the rest of the hangover. If no more speech
+        comes, this transcript is the request and its first step is ready."""
+        started = self._speech_started_at
+
+        async def _run() -> str:
+            asr_ev = await self.runtime.asr.transcribe(pcm16k, 16000)
+            text = asr_ev.text.strip()
+            if text and not _is_voice_filler(text):
+                print(f"[ASR AT PAUSE] {asr_ev.elapsed_ms:.0f}ms -> {text!r}", flush=True)
+                await self.emit("live.transcript", role="user", text=text, final=False)
+                if self.runtime.is_idle and match_instant_partial_prep(text) is None:
+                    await self.runtime.speculate(self._joined(text, started))
+            return text
+
+        self._at_pause = {"gen": gen, "bytes": len(pcm16k), "task": asyncio.create_task(_run())}
+
+    def _spawn_asr_job(self, pcm16k: bytes, gen: int = -1) -> None:
         self._asr_in_flight += 1
         started = self._speech_started_at  # (of this utterance: the next may begin meanwhile)
+        cfg_v = self.runtime.cfg.vad
+        from ..audio.vad import PAUSE_MS
+        tail = int((cfg_v.hangover_ms - PAUSE_MS + 96) * cfg_v.sample_rate * 2 / 1000)
+        at_pause = self._at_pause
+        self._at_pause = None
+        if at_pause is None or at_pause["gen"] != gen or len(pcm16k) - at_pause["bytes"] > tail:
+            if at_pause is not None:
+                at_pause["task"].cancel()
+            at_pause = None  # more was said after the pause: transcribe it all
 
         async def _run() -> None:
             try:
-                asr_ev = await self.runtime.asr.transcribe(pcm16k, 16000)
-                transcript = asr_ev.text.strip()
-                print(f"[ASR] {asr_ev.elapsed_ms:.0f}ms -> {transcript!r}", flush=True)
+                if at_pause is not None:  # only silence since the pause: that transcript stands
+                    try:
+                        transcript = await at_pause["task"]
+                    except BaseException:
+                        transcript = ""
+                    print(f"[ASR] the transcript taken at the pause: {transcript!r}", flush=True)
+                else:
+                    asr_ev = await self.runtime.asr.transcribe(pcm16k, 16000)
+                    transcript = asr_ev.text.strip()
+                    print(f"[ASR] {asr_ev.elapsed_ms:.0f}ms -> {transcript!r}", flush=True)
                 if transcript and not _is_voice_filler(transcript):
-                    # A pause inside a sentence ends the utterance (300 ms): what comes within
-                    # 1.6 s of it is the same request going on, not a new one that replaces it.
-                    earlier, ended = self._last_final
-                    finished = self.runtime.is_idle and self.runtime.last_task_acted
-                    if earlier and started - ended < 1.6 and len(earlier) < 200 and not finished:
-                        transcript = f"{earlier.rstrip()} {transcript}"
+                    joined = self._joined(transcript, started)
+                    if joined != transcript:
+                        transcript = joined
                         print(f"[ASR] joined with the sentence before: {transcript!r}", flush=True)
+                    doing = self.runtime._current_goal
+                    if self.runtime._state == "running" and doing and not await self.runtime.addressed(transcript, doing):
+                        # other talk while a task runs: the task goes on
+                        print(f"[VOICE] not for the assistant, the task goes on: {transcript!r}", flush=True)
+                        self.runtime.set_soft_pause(False)
+                        return
                     self._last_final = (transcript, self._speech_ended_at)
                     await self.emit("live.transcript", role="user", text=transcript, final=True)
                     await self._start_task(transcript, source="voice")
@@ -1036,6 +1084,9 @@ class SkydiveAppSession:
                     elif ev.kind == "speech_partial":
                         if not self.voice.calibrating and not self.voice.far_so_far(ev.pcm):
                             self._spawn_partial_asr_job(ev.pcm, self._utterance_gen)
+                    elif ev.kind == "speech_pause":
+                        if not self.voice.calibrating and not self.voice.far_so_far(ev.pcm):
+                            self._spawn_pause_job(ev.pcm, self._utterance_gen)
                     elif ev.kind == "speech_end":
                         self._utterance_gen += 1
                         self._cancel_partial_asr()
@@ -1053,7 +1104,7 @@ class SkydiveAppSession:
                             self.runtime.set_soft_pause(False)
                             await self.set_label("Listening" if self.live_on else "Idle")
                         else:
-                            self._spawn_asr_job(ev.pcm)
+                            self._spawn_asr_job(ev.pcm, self._utterance_gen - 1)
             else:
                 if len(self._ptt_audio) + len(payload) <= 24000 * 2 * 120:
                     self._ptt_audio.extend(payload)
