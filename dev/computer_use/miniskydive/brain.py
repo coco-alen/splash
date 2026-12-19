@@ -80,10 +80,25 @@ def front_app() -> tuple[str, int]:
     return name, pid
 
 
+def keys_go_to_own() -> bool:
+    """The keyboard is in the assistant's own bar (its text field has it after a launch and
+    after typing a request there), although another app is "in front": keys sent now would
+    land in the bar. Finder's cmd+t did, on each first request after a start."""
+    import ApplicationServices as AX
+    from AppKit import NSRunningApplication
+    err, focused = AX.AXUIElementCopyAttributeValue(AX.AXUIElementCreateSystemWide(),
+                                                    "AXFocusedApplication", None)
+    if err != 0 or focused is None:
+        return False
+    err, pid = AX.AXUIElementGetPid(focused, None)
+    app = NSRunningApplication.runningApplicationWithProcessIdentifier_(pid) if err == 0 else None
+    return app is not None and str(app.localizedName()) == OWN
+
+
 def to_front() -> None:
-    """Before keys are sent: the user's app in front, not the assistant's own window."""
+    """Before keys are sent: the user's app has the keyboard, not the assistant's own window."""
     from AppKit import NSApplicationActivateIgnoringOtherApps, NSRunningApplication
-    if guard.frontmost()[0] != OWN:
+    if guard.frontmost()[0] != OWN and not keys_go_to_own():
         return
     name, pid = front_app()
     if name == OWN:
@@ -93,7 +108,7 @@ def to_front() -> None:
         app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
         for _ in range(20):
             time.sleep(0.03)
-            if guard.frontmost()[0] != OWN:
+            if guard.frontmost()[0] != OWN and not keys_go_to_own():
                 break
 
 
