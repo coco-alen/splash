@@ -659,6 +659,23 @@ class SkyDiveRuntime:
         return bool(_re.search(r"\b(all|both|every|each|these|those|tabs|pages|two|three)\b|所有|全部|都|两个|三个|几个|这些|那些|每个", goal, _re.IGNORECASE))
 
     @staticmethod
+    def _numbered(goal: str, note: str) -> bool:
+        """The request names a tab by its number ("第二个标签页", "tab 2", "the second tab")
+        and the note ("verified-tab2: ...") is about that one."""
+        import re as _re
+        m = _re.match(r"verified-tab(\d+):", note)
+        if not m:
+            return False
+        n = int(m.group(1))
+        words = {1: "一|first", 2: "二|两|second", 3: "三|third", 4: "四|fourth", 5: "五|fifth",
+                 6: "六|sixth", 7: "七|seventh", 8: "八|eighth", 9: "九|ninth"}.get(n, "")
+        pattern = rf"第\s*{n}\s*个|tab\s*{n}\b|\b{n}(st|nd|rd|th)\b"
+        if words:
+            cn, en = words.rsplit("|", 1)
+            pattern += rf"|第\s*({cn})\s*个|\b{en}\b"
+        return bool(_re.search(pattern, goal, _re.IGNORECASE))
+
+    @staticmethod
     def _previous_one(goal: str) -> bool:
         """The request names the one in use before the current one."""
         import re as _re
@@ -1745,7 +1762,7 @@ class SkyDiveRuntime:
                     and not r.note.startswith("not run:")
                 ]
                 if acted_now:
-                    last_proven = acted_now[-1].note.startswith("verified:")
+                    last_proven = acted_now[-1].note.startswith("verified:") or self._numbered(goal, acted_now[-1].note)
                     all_proven = all_proven and all(
                         (a.note or "").startswith("verified") for a in acted_now)
                 task_proof.extend(
@@ -1753,6 +1770,7 @@ class SkyDiveRuntime:
                     if r.note.startswith("verified:")
                     or (r.note.startswith("verified-current:") and self._this_one(goal))
                     or (r.note.startswith("verified-previous:") and self._previous_one(goal))
+                    or (r.note.startswith("verified-tab") and self._numbered(goal, r.note))
                 )
                 if had_gui_action and not is_pure_wait and self.cfg.agent.post_action_settle_ms > 0 and not self.cfg.agent.dry_run:
                     await asyncio.sleep(self.cfg.agent.post_action_settle_ms / 1000.0)
@@ -1823,6 +1841,7 @@ class SkyDiveRuntime:
                         r.note.startswith("verified:")
                         or (r.note.startswith("verified-current:") and self._this_one(goal))
                         or (r.note.startswith("verified-previous:") and self._previous_one(goal))
+                    or (r.note.startswith("verified-tab") and self._numbered(goal, r.note))
                         for r in step_results
                     )
                     # the task's first action, whichever step it came in

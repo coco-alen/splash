@@ -116,6 +116,16 @@ window is then titled with the item, the system has confirmed it and a two-part 
 ("open Finder, show Downloads") is answered without the verifier: about 4.7 s after the
 request is recognized, from 7-8 s.
 
+More that the system now confirms itself, so that a simple request is answered without the
+verifier: a new tab (the count of tabs), a tab switch (the tab list), a tab closed by its
+spoken number, an app opened while the request was still being spoken, and a page's top or
+bottom (a very large scroll in a browser becomes cmd+up/cmd+down; pressed again once the
+screen is still, nothing moves). A request of up to two parts skips the verifier only when
+every one of its actions was confirmed this way; longer ones keep one check at the end.
+Measured with synthesized speech through the app: open or switch app 1.2-1.9 s after the
+request is recognized, tab switch 2.9 s, page top/bottom 3.6 s, Finder folder 4.7 s, new tab
+plus folder 6-8 s, three-part requests 11-12 s.
+
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
 
