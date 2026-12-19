@@ -642,6 +642,13 @@ class SkyDiveRuntime:
             r"previous|last|other|上一|前一|另|其他|别的|所有|all\b", goal, _re.IGNORECASE)
 
     @staticmethod
+    def _parts(goal: str) -> int:
+        """How many things a request asks for, by its commas and joining words."""
+        import re as _re
+        text = goal.strip().rstrip("。.!！?？ ")
+        return 1 + len(_re.findall(r"[,，;；、]|。|\b(?:and|then|after that|also)\b|然后|并且|接着|之后|同时|还有|顺便|再", text, _re.IGNORECASE))
+
+    @staticmethod
     def _several(goal: str) -> bool:
         """The request is about more than one thing ("all the tabs", "both", "这几个")."""
         import re as _re
@@ -1223,6 +1230,7 @@ class SkyDiveRuntime:
         report_only = False  # verified complete: only the sentence for the user is still owed
         claim_unchecked = False  # the fast model said "done" having done nothing: to be checked
         last_shortcut = ""  # the command-key shortcut pressed last in this task
+        last_proven = False  # the task's latest action was confirmed by the system
 
         async def _reply_now(text: str, at_step: int) -> None:
             cmd = ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"')
@@ -1723,6 +1731,13 @@ class SkyDiveRuntime:
                     if r.command.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS)
                     and not r.note.startswith("not run:")
                 )
+                acted_now = [
+                    r for r in step_results
+                    if r.command.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS)
+                    and not r.note.startswith("not run:")
+                ]
+                if acted_now:
+                    last_proven = acted_now[-1].note.startswith("verified:")
                 task_proof.extend(
                     r.note for r in step_results
                     if r.note.startswith("verified:")
@@ -1862,6 +1877,16 @@ class SkyDiveRuntime:
                     and bool(task_proof)
                     and source in ("voice", "text", "ws_text")
                     and self._one_thing(goal)
+                ) or (
+                    # two or three actions whose last one the system confirmed, for a request
+                    # of at most two parts ("open Finder, show Documents": Go, then Documents,
+                    # and the window is titled Documents)
+                    self.cfg.agent.reflect_mode.lower() == "auto"
+                    and 2 <= len(task_gui_verbs) <= 3
+                    and last_proven
+                    and source in ("voice", "text", "ws_text")
+                    and self._parts(goal) <= 2
+                    and not any(not r.ok for r in burst_action_results)
                 )
                 needs_reflect = (
                     self.cfg.agent.reflect_mode.lower() == "always"

@@ -164,13 +164,17 @@ def click_text(label: str) -> str | None:
     if not want:
         return "click_text needs the text shown on the target"
     width, height = screen_points()
-    table = Table(width, height, limit=800, budget=10 ** 7)
-    found = [e for e in table.read(front_app()[1]) if e.enabled and (e.label or e.value)
-             and e.frame[2] > 1 and e.frame[3] > 1
-             and -4 <= e.frame[0] < width and -4 <= e.frame[1] < height]
-    names = [(e, norm(e.label)) for e in found]
-    match = [e for e, n in names if n == want] or [e for e, n in names if n.startswith(want)] \
-        or [e for e, n in names if want in n] or [e for e in found if norm(e.value) == want]
+    for attempt in range(4):  # a menu just opened by the line before takes a moment to list its items
+        table = Table(width, height, limit=800, budget=10 ** 7)
+        found = [e for e in table.read(front_app()[1]) if e.enabled and (e.label or e.value)
+                 and e.frame[2] > 1 and e.frame[3] > 1
+                 and -4 <= e.frame[0] < width and -4 <= e.frame[1] < height]
+        names = [(e, norm(e.label)) for e in found]
+        match = [e for e, n in names if n == want] or [e for e, n in names if n.startswith(want)] \
+            or [e for e, n in names if want in n] or [e for e in found if norm(e.value) == want]
+        if match:
+            break
+        time.sleep(0.2)
     if not match:
         near = difflib.get_close_matches(want, sorted({n for _, n in names if n}), n=6, cutoff=0.5)
         return f"nothing in front shows {label!r}" + (
@@ -338,6 +342,29 @@ def navigate_blank(url: str) -> bool:
     time.sleep(0.05)
     control.key("enter", strict=False)
     return True
+
+
+def shown(label: str) -> str:
+    """After a click on a name: the front window is now titled with it (a folder chosen from
+    Finder's Go menu, a document, a section), which the system can say for itself."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr
+    want = re.sub(r"\s+", " ", label).strip().lower()
+    if len(want) < 2:
+        return ""
+    for _ in range(8):
+        for info in guard.onscreen_windows():
+            b = info["kCGWindowBounds"]
+            name = str(info.get("kCGWindowOwnerName", ""))
+            if info.get("kCGWindowLayer", 0) == 0 and b["Width"] > 200 and b["Height"] > 150 and name != OWN:
+                window = _attr(AX.AXUIElementCreateApplication(int(info["kCGWindowOwnerPID"])), "AXFocusedWindow")
+                title = str(_attr(window, "AXTitle") or "").strip().lower() if window is not None else ""
+                if title == want:
+                    return f"verified: {name}'s front window now shows {label.strip()!r}"
+                break
+        time.sleep(0.1)
+    return ""
 
 
 def searched(text: str) -> str:
@@ -622,6 +649,8 @@ def with_state():
                 note = ""
                 if cmd.verb == "click_text":
                     error = click_text(str(cmd.args.get("text", "")))
+                    if error is None:
+                        note = await asyncio.to_thread(shown, str(cmd.args.get("text", "")))
                 elif cmd.verb == "type_in":
                     error = type_in(int(cmd.args["n"]), str(cmd.args.get("text", "")),
                                     bool(cmd.args.get("enter")))
