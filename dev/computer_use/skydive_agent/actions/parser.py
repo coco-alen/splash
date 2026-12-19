@@ -452,7 +452,9 @@ _INSTANT_SITES: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 _INSTANT_APPS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"(?:vs\s*code|visual\s*studio\s*code)", re.IGNORECASE), "Visual Studio Code"),
-    (re.compile(r"(?:谷歌浏览器|浏览器|\bchrome\b)", re.IGNORECASE), "Google Chrome"),
+    (re.compile(r"(?:谷歌浏览器|\bchrome\b)", re.IGNORECASE), "Google Chrome"),
+    (re.compile(r"(?<![a-z])edge(?![a-z])", re.IGNORECASE), "Microsoft Edge"),
+    (re.compile(r"(?:浏览器|\bbrowser\b)", re.IGNORECASE), "Browser"),
     (re.compile(r"\bsafari\b", re.IGNORECASE), "Safari"),
     (re.compile(r"(?:终端|\bterminal\b)", re.IGNORECASE), "Terminal"),
     (re.compile(r"(?:备忘录|\bnotes\b)", re.IGNORECASE), "Notes"),

@@ -20,7 +20,10 @@ from .esc_monitor import SYNTHETIC_EVENT_TAG
 APP_ALIASES: dict[str, str] = {
     "微信": "WeChat",
     "wechat": "WeChat",
-    "浏览器": "Google Chrome",
+    "浏览器": "Browser",
+    "browser": "Browser",
+    "the browser": "Browser",
+    "web browser": "Browser",
     "谷歌浏览器": "Google Chrome",
     "chrome": "Google Chrome",
     "google chrome": "Google Chrome",
@@ -102,11 +105,36 @@ class ActionExecutor(Protocol):
     async def execute(self, cmd: ActionCommand, frame: ScreenFrame | None) -> ActionResult: ...
 
 
+def default_browser() -> str:
+    """The app that opens web pages on this Mac (the user's choice in System Settings)."""
+    try:
+        from AppKit import NSURL, NSWorkspace
+        url = NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(NSURL.URLWithString_("https://example.com"))
+        if url is not None:
+            return str(url.lastPathComponent()).removesuffix(".app")
+    except Exception:
+        pass
+    return "Safari"
+
+
+def _installed(name: str) -> bool:
+    try:
+        from AppKit import NSWorkspace
+        return NSWorkspace.sharedWorkspace().fullPathForApplication_(name) is not None
+    except Exception:
+        return True
+
+
 def resolve_app_name(raw_name: str) -> str:
     cleaned = raw_name.strip().strip('"').strip("'")
     if not cleaned:
         return cleaned
-    return APP_ALIASES.get(cleaned.lower(), APP_ALIASES.get(cleaned, cleaned))
+    name = APP_ALIASES.get(cleaned.lower(), APP_ALIASES.get(cleaned, cleaned))
+    # "the browser" is the user's own; Chrome only where there is one (it was the fixed
+    # answer here, and on a Mac without it the request failed and Safari was tried next).
+    if name == "Browser" or (name == "Google Chrome" and not _installed(name)):
+        return default_browser()
+    return name
 
 
 def _active_macos_display_id(explicit_display_id: int | None = None) -> int:

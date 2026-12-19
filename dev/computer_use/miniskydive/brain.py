@@ -146,6 +146,54 @@ def click_text(label: str) -> str | None:
     return None
 
 
+TEXT_ROLES = ("AXTextField", "AXTextArea", "AXComboBox", "AXSearchField")
+
+
+def type_target() -> str | None:
+    """Before `type`: is the keyboard in a place that takes text? A click meant for a search
+    box that landed beside it (on Google's logo, in the user's session) left the page itself
+    focused, the text went nowhere, and the task was reported done. If the page has exactly
+    one text field, it is focused here; otherwise the model is told where the fields are.
+    Only web pages are checked: other apps (Calculator, canvases) take keys with no field.
+    Returns an error, or None to go ahead."""
+    import ApplicationServices as AX
+
+    from cu import control
+    from cu.axtree import _attr
+    from cu.desktop import screen_points
+    from cu.elements import Table
+    name, pid = guard.frontmost()
+    focus = _attr(AX.AXUIElementCreateApplication(pid), "AXFocusedUIElement")
+    role = str(_attr(focus, "AXRole") or "") if focus is not None else ""
+    if role in TEXT_ROLES or role not in ("AXWebArea", "AXLink", "AXButton", "AXImage",
+                                           "AXStaticText", "AXGroup", "AXScrollArea"):
+        return None
+    inside, element = False, focus  # is the focus inside a web page at all?
+    for _ in range(25):
+        if element is None:
+            break
+        if _attr(element, "AXRole") == "AXWebArea":
+            inside = True
+            break
+        element = _attr(element, "AXParent")
+    if not inside:
+        return None
+    width, height = screen_points()
+    fields = [e for e in Table(width, height, limit=800, budget=10 ** 7).read(pid)
+              if e.role in TEXT_ROLES and e.enabled and e.frame[2] > 20 and e.frame[3] > 8
+              and 0 <= e.frame[0] < width and 60 <= e.frame[1] < height]  # (not the address bar)
+    if len(fields) == 1:
+        control.click(*fields[0].center)
+        time.sleep(0.15)
+        return None
+    where = "; ".join(f"{e.label or e.value or 'unnamed'!r} at {round(e.center[0] / width * 1000)} "
+                      f"{round(e.center[1] / height * 1000)}" for e in fields[:6])
+    return ("no text field has the keyboard (the last click did not land in one), so nothing "
+            "was typed. " + (f"Text fields on this page: {where}. Click one (click_text with "
+                             "its name, or click X Y), then type." if fields else
+                             "Click the field first, then type."))
+
+
 def state_line() -> str:
     """The front app, its front window's tabs (numbered as select_tab and close_tab take
     them), its window count and the other open apps."""
@@ -219,6 +267,13 @@ def with_state():
 
     def tabbed(execute):
         async def run(self, cmd, frame):
+            if cmd.verb == "type":
+                try:
+                    problem = type_target()
+                except Exception:
+                    problem = None
+                if problem:
+                    return ActionResult(command=cmd, ok=False, error=problem, elapsed_ms=0.0)
             if cmd.verb not in ("select_tab", "close_tab", "click_text"):
                 return await execute(self, cmd, frame)
             start = time.perf_counter()

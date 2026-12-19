@@ -101,6 +101,7 @@ class SkyDiveRuntime:
         self._latest_frame: ScreenFrame | None = None
         self._seen_frame: ScreenFrame | None = None  # the newest screenshot in the model's history
         self._priming: bool = False
+        self.last_task_acted: bool = False  # the last request did or said something
         self._initial_frame_recorded: bool = False
         self._frame_seq: int = getattr(self.history, "last_frame_seq", 0)
         if self.cfg.context.restore_recent_memory and hasattr(self.history, "build_startup_digest"):
@@ -1060,7 +1061,17 @@ class SkyDiveRuntime:
 
         step = 0
         said_in_task = False
+        pending_reply: str | None = None  # held until the verifier agrees the task is done
+        step_has_gui = False
         task_gui_verbs: list[str] = []
+
+        async def _reply_now(text: str, at_step: int) -> None:
+            cmd = ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"')
+            await self._emit("action.emit", step=at_step, raw=cmd.raw, verb=cmd.verb, args=cmd.args)
+            res = await self.executor.execute(cmd, self._latest_frame)
+            await self._emit("action.result", step=at_step, **res.to_dict())
+            await self._emit("assistant.reply", step=at_step, source="fast", text=text)
+            self.history.log_actions(at_step, cmd.raw, [res])
         burst_steps = 0
         all_steps: list[dict[str, Any]] = []
         burst_action_results: list[ActionResult] = []
@@ -1366,9 +1377,17 @@ class SkyDiveRuntime:
                         cmd_queue.put_nowait(instant_clear)
                     else:
                         def _enqueue(cmd: ActionCommand) -> None:
-                            nonlocal said_in_task
+                            nonlocal said_in_task, pending_reply, step_has_gui
+                            if cmd.verb not in ("say", "done", "noop", "escalate", "wait", *_OVERLAY_VERBS):
+                                step_has_gui = True
+                            # A task that touched the screen says nothing until the verifier has
+                            # looked: "searched for X" was once announced over an empty search box.
+                            hold = (bool(task_gui_verbs) or step_has_gui) and not early_partial and not proactive_watch
                             if cmd.verb == "say":
                                 said_in_task = True
+                                if hold:
+                                    pending_reply = str(cmd.args.get("text", "")).strip() or pending_reply
+                                    return
                             elif (
                                 cmd.verb == "done" and not said_in_task and not early_partial
                                 and str(cmd.args.get("text", "")).strip().lower() not in ("", "answered", "watching", "not for me")
@@ -1376,7 +1395,10 @@ class SkyDiveRuntime:
                                 # `done "..."` is the reply the user sees and hears
                                 said_in_task = True
                                 text = str(cmd.args["text"]).strip()
-                                cmd_queue.put_nowait(ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"'))
+                                if hold:
+                                    pending_reply = text
+                                else:
+                                    cmd_queue.put_nowait(ActionCommand(verb="say", args={"text": text}, raw=f'say "{text}"'))
                             cmd_queue.put_nowait(cmd)
 
                         async for delta in self.llm.stream_fast_action(action_messages):
@@ -1511,6 +1533,12 @@ class SkyDiveRuntime:
                         coord_space=self.cfg.agent.coord_space,
                     )
                 burst_action_results.extend(step_results)
+                step_has_gui = False
+                if pending_reply and any(r.command.verb == "escalate" for r in step_results) and not any(
+                    r.command.verb == "done" for r in step_results
+                ):
+                    await _reply_now(pending_reply, step)  # a word before handing over ("Checking...")
+                    pending_reply = None
 
                 step_signature = "|".join(r.command.raw.strip().lower() for r in step_results)
                 if is_pure_wait:
@@ -1608,6 +1636,9 @@ class SkyDiveRuntime:
                     needs_reflect = False
 
                 if not needs_reflect:
+                    if pending_reply:
+                        await _reply_now(pending_reply, step)
+                        pending_reply = None
                     all_steps.append({
                         "step": step,
                         "fast_ttft_ms": round(ttft_ms, 1) if ttft_ms is not None else None,
@@ -1854,6 +1885,12 @@ class SkyDiveRuntime:
                     "reflection_usage": report.usage,
                 })
 
+                if decision.task_completed and pending_reply:
+                    await _reply_now(pending_reply, step)  # verified: now the user is told
+                    pending_reply = None
+                elif not decision.task_completed and pending_reply:
+                    pending_reply = None  # not done after all: the fast model will report again
+                    said_in_task = False
                 if decision.task_completed:
                     # If the slow model returned `task_completed=true` WITH a user-facing `say "..."` in
                     # `next_action_plan` (e.g. right after `run_bash` or `recall_history`), deliver that
@@ -1921,6 +1958,7 @@ class SkyDiveRuntime:
         finally:
             if acted_any:
                 self.last_action_finished_at = time.monotonic()
+            self.last_task_acted = bool(task_gui_verbs) or said_in_task
             self._state = "idle"
             self._current_goal = None
             queued = self._pending_partial_text

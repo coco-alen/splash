@@ -211,8 +211,10 @@ def translate_command_to_skydive(
         return f"drag {x1} {y1} {x2} {y2}", {"x": x1, "y": y1, "display": display_id}
     if verb == "scroll":
         px, py = _px(args["x"], args["y"])
-        dx = int(args.get("dx", 0))
-        dy = int(args.get("dy", 0))
+        # DY > 0 is "down" for the model; the app posts the wheel value as given, where
+        # positive is up ("scroll down" went up, or nowhere at the top of a page).
+        dx = -int(args.get("dx", 0))
+        dy = -int(args.get("dy", 0))
         return f"scroll {px} {py} {dx} {dy}", {"x": px, "y": py, "display": display_id}
     if verb == "type":
         text = str(args.get("text", ""))
@@ -941,7 +943,8 @@ class SkydiveAppSession:
                     # A pause inside a sentence ends the utterance (300 ms): what comes within
                     # 1.6 s of it is the same request going on, not a new one that replaces it.
                     earlier, ended = self._last_final
-                    if earlier and started - ended < 1.6 and len(earlier) < 200:
+                    finished = self.runtime.is_idle and self.runtime.last_task_acted
+                    if earlier and started - ended < 1.6 and len(earlier) < 200 and not finished:
                         transcript = f"{earlier.rstrip()} {transcript}"
                         print(f"[ASR] joined with the sentence before: {transcript!r}", flush=True)
                     self._last_final = (transcript, self._speech_ended_at)
