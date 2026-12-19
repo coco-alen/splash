@@ -26,12 +26,11 @@ server on 8101 (the local model), Splash Omni on 8178 (speech in) and 8179 (spee
 an Inco key for Kimi (`~/.config/inco.env`, `$INCO_API_KEY`, or the app's key drawer).
 
 On first launch macOS asks for Microphone, Accessibility and Screen Recording. The build is
-signed ad hoc, so **every rebuild is a new app to macOS**: the old switches in System
-Settings stay on but no longer apply. Remove the app from each list (the minus button) and
-let it ask again, or run `tccutil reset All ai.inco.splash-skydive` first. Keep only one
-copy of the app on the Mac: two with this name share one entry in those lists. A signing identity
-named "Splash Skydive Dev" in the keychain, if there is one, is used instead and keeps the
-grants across rebuilds.
+signed ad hoc with a designated requirement that names the app by its identifier
+(`scripts/bundle.sh`), so the grants are kept across rebuilds. If a switch in System Settings
+is on and the app still reports the permission missing (an entry left by an older build),
+run `tccutil reset All ai.inco.splash-skydive` and grant again. Keep only one copy of the
+app on the Mac.
 
 Logs: `~/Library/Logs/Splash-Skydive/brain.log`. Settings and the key:
 `~/Library/Application Support/Splash-Skydive/`.

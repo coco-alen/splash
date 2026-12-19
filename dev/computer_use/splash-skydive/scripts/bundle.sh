@@ -81,7 +81,13 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 if [ -n "$SIGN_ID" ]; then
   codesign --force --options runtime --timestamp --entitlements "Resources/SplashSkydive.entitlements" --sign "$SIGN_ID" "$APP"
 else
-  codesign --force --options runtime --entitlements "Resources/SplashSkydive.entitlements" --sign - "$APP"
+  # Ad hoc, but with a requirement that names the app by its identifier and not by this
+  # build's hash: macOS keeps its permission grants (Microphone, Screen Recording,
+  # Accessibility) against that requirement, so they survive a rebuild. With the default
+  # requirement every build was a new app, and the old switches in System Settings stayed on
+  # but applied to nothing.
+  codesign --force --options runtime --entitlements "Resources/SplashSkydive.entitlements" --sign - \
+    -r='designated => identifier "ai.inco.splash-skydive"' "$APP"
 fi
 codesign --verify --strict "$APP"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
