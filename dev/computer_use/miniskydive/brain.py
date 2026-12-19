@@ -98,7 +98,10 @@ def keys_go_to_own() -> bool:
 def to_front() -> None:
     """Before keys are sent: the user's app has the keyboard, not the assistant's own window."""
     from AppKit import NSApplicationActivateIgnoringOtherApps, NSRunningApplication
-    if guard.frontmost()[0] != OWN and not keys_go_to_own():
+    if guard.frontmost()[0] != OWN:
+        # (the bar may still hold the keyboard while the user's app is in front: keys are
+        # posted to that app's process, so nothing is waited for. Waiting here for the
+        # keyboard to move, which it never did, cost 0.6 s on every key and every text.)
         return
     name, pid = front_app()
     if name == OWN:
