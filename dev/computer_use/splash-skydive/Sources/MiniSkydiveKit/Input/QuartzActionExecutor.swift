@@ -209,6 +209,9 @@ public final class QuartzActionExecutor: @unchecked Sendable {
                    let up = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: false) {
                     down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
                     up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                    // No modifier keys on typed text: with cmd still down, "t" opened a new tab
+                    down.flags = []
+                    up.flags = []
                     down.setIntegerValueField(.eventSourceUserData, value: MiniSkydiveConstants.syntheticEventTag)
                     up.setIntegerValueField(.eventSourceUserData, value: MiniSkydiveConstants.syntheticEventTag)
                     down.post(tap: .cghidEventTap)

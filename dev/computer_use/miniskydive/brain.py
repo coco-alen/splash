@@ -82,17 +82,22 @@ def front_tabs():
     from cu.axtree import _attr
     _, pid = guard.frontmost()
     window = _attr(AX.AXUIElementCreateApplication(pid), "AXFocusedWindow")
-    tabs, queue, seen = [], [(window, 0)] if window is not None else [], 0
-    while queue and seen < 400:
+    from cu.axtree import _frame
+    tabs, queue, seen, places = [], [(window, 0)] if window is not None else [], 0, set()
+    while queue and seen < 1500:
         element, depth = queue.pop(0)
         seen += 1
         role = _attr(element, "AXRole")
         if role == "AXRadioButton" and _attr(element, "AXSubrole") == "AXTabButton":
-            tabs.append((element, str(_attr(element, "AXTitle") or ""),
-                         bool(_attr(element, "AXValue"))))
+            place = tuple(round(v) for v in (_frame(element) or (len(tabs), 0, 0, 0)))
+            if place not in places:  # Edge lists each tab three times
+                places.add(place)
+                title = re.sub(r" - (Sleeping|Memory usage).*$", "", str(
+                    _attr(element, "AXTitle") or _attr(element, "AXDescription") or ""))
+                tabs.append((element, title, bool(_attr(element, "AXValue")), place))
         elif role != "AXWebArea" and depth < 9:
             queue.extend((c, depth + 1) for c in _attr(element, "AXChildren") or [])
-    return tabs
+    return sorted(tabs, key=lambda t: (t[3][1] // 30, t[3][0]))  # left to right
 
 
 def tab_command(verb: str, n: int) -> str | None:
@@ -122,12 +127,22 @@ def tab_command(verb: str, n: int) -> str | None:
 
 
 def state_line() -> str:
+    """The front app, its front window's tabs (numbered as select_tab and close_tab take
+    them), its window count and the other open apps."""
     from cu.desktop import app_state
     try:
-        state = app_state()
-        hint = " To switch to or close a tab: `select_tab N` / `close_tab N`." \
-            if "Tabs of the front" in state else ""
-        return f"State: {guard.frontmost()[0]} is in front{state}.{hint}"
+        name = guard.frontmost()[0]
+        rest = re.sub(r"\. (Tabs of the front .*? window, left to right: .*?\)|The front .*? "
+                      r"window has one tab)(?=\. |$)", "", app_state(), flags=re.S)
+        tabs = front_tabs()
+        listed = ""
+        if len(tabs) > 1:
+            shown = "; ".join(f"{i} {t[1][:40]!r}" + (" (current)" if t[2] else "")
+                              for i, t in enumerate(tabs, 1))
+            listed = (f" Its front window has {len(tabs)} tabs, left to right: {shown}. "
+                      "To switch to or close a tab: `select_tab N` / `close_tab N`.")
+        return f"State: {name} is in front.{listed}{rest.lstrip('.')}".rstrip() + \
+            ("" if rest.endswith(".") or not rest else ".")
     except Exception:
         return ""
 
@@ -174,7 +189,8 @@ def with_state():
 
     def consume_line(self, line):
         line = re.sub(r"\s*</?(tool_call|tool_response|think)\b.*$", "", line)  # stray tags
-        tab = re.match(r"\s*(select_tab|close_tab)\s+(\d+)\s*$", line)
+        line = line.strip().strip("`").strip()  # the plan quotes commands in backticks
+        tab = re.match(r"(select_tab|close_tab)\s+\"?(\d+)\"?\s*\.?$", line)
         if tab:
             return [ActionCommand(verb=tab.group(1), args={"n": int(tab.group(2))},
                                   raw=line.strip())]
@@ -194,6 +210,13 @@ def with_state():
                                 elapsed_ms=(time.perf_counter() - start) * 1000)
         return run
     from skydive_agent.api.skydive_session import _SkydiveWireExecutor
+
+    # MiniSkydive types with whatever modifier keys are down at that moment: after a hotkey,
+    # "cat litter" in Edge became cmd+t and opened blank tabs. cu's typing clears the flags.
+    def type_text(self, text):
+        from cu import control
+        control.type_text(text)
+    MacOSExecutor._type_text_sync = type_text
     MacOSExecutor.execute = tabbed(MacOSExecutor.execute)
     _SkydiveWireExecutor.execute = tabbed(_SkydiveWireExecutor.execute)
 
