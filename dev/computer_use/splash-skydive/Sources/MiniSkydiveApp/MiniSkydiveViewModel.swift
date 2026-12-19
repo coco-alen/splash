@@ -59,6 +59,15 @@ final class MiniSkydiveViewModel: ObservableObject {
     }
 
     // Vision LLM + ASR API config
+    /// The bar reduced to its status box (with a control to open it again).
+    @Published var barCollapsed: Bool = false
+    /// Replies and transcripts on one line instead of a card.
+    @Published var outputCollapsed: Bool = false
+    /// How the app starts: collapsed (status box and one-line replies) or expanded.
+    @Published var startCollapsed: Bool {
+        didSet { defaults.set(startCollapsed, forKey: "ms.startCollapsed") }
+    }
+
     /// Speak the model's replies aloud as well as showing them (Splash Omni's TTS).
     @Published var speakReplies: Bool {
         didSet {
@@ -151,6 +160,9 @@ final class MiniSkydiveViewModel: ObservableObject {
         self.driveMode = defaults.object(forKey: "ms.driveMode") == nil ? true : defaults.bool(forKey: "ms.driveMode")
         self.letModelSeeOwnWindow = defaults.bool(forKey: "ms.seeOwnWindow")
         self.routeRepliesToCaptions = defaults.bool(forKey: "ms.routeCaptions")
+        self.startCollapsed = defaults.bool(forKey: "ms.startCollapsed")
+        self.barCollapsed = defaults.bool(forKey: "ms.startCollapsed")
+        self.outputCollapsed = defaults.bool(forKey: "ms.startCollapsed")
         self.speakReplies = defaults.bool(forKey: "ms.speakReplies")
         self.replyVoice = defaults.string(forKey: "ms.replyVoice") ?? "ryan"
         self.llmBaseURL = defaults.string(forKey: "ms.saved.llmBaseURL") ?? ""

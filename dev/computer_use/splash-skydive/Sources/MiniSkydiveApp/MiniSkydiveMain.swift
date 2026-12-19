@@ -229,8 +229,22 @@ final class MiniSkydiveAppDelegate: NSObject, NSApplicationDelegate {
             x: visible.midX - width / 2,
             y: visible.minY + 18
         )
-        let rect = NSRect(origin: origin, size: NSSize(width: width, height: height))
+        var rect = NSRect(origin: origin, size: NSSize(width: width, height: height))
+        // Where it was last dragged to, if that is still on a screen
+        let saved = UserDefaults.standard
+        if saved.object(forKey: "ms.barX") != nil {
+            let at = NSPoint(x: saved.double(forKey: "ms.barX"), y: saved.double(forKey: "ms.barY"))
+            let probe = NSRect(origin: at, size: NSSize(width: width, height: 60))
+            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(probe) }) {
+                rect.origin = at
+            }
+        }
         let panel = FloatingBarPanel(contentRect: rect)
+        NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: panel, queue: .main) { note in
+            guard let moved = note.object as? NSWindow else { return }
+            UserDefaults.standard.set(Double(moved.frame.origin.x), forKey: "ms.barX")
+            UserDefaults.standard.set(Double(moved.frame.origin.y), forKey: "ms.barY")
+        }
 
         let contentView = FloatingCompanionView(
             vm: vm,

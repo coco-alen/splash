@@ -187,6 +187,17 @@ struct SettingsWindowView: View {
                 Toggle("Let model see Splash Skydive's own windows", isOn: $vm.letModelSeeOwnWindow)
             }
 
+            Section("Bar") {
+                Picker("On launch", selection: $vm.startCollapsed) {
+                    Text("Expanded").tag(false)
+                    Text("Collapsed").tag(true)
+                }
+                .pickerStyle(.segmented)
+                Text("Collapsed shows only the status box and one-line replies; the arrow on the bar opens the text input and the settings buttons. Drag the bar by its grip.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+
             Section("Whose voice") {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {

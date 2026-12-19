@@ -112,7 +112,7 @@ struct FloatingCompanionView: View {
             }
 
             if let b = vm.bubble, !b.usesScreenCaption {
-                liveResponseCard(b)
+                (vm.outputCollapsed ? AnyView(collapsedResponseStrip(b)) : AnyView(liveResponseCard(b)))
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
 
@@ -145,6 +145,8 @@ struct FloatingCompanionView: View {
             }
         )
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: drawer)
+        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: vm.barCollapsed)
+        .animation(.spring(response: 0.24, dampingFraction: 0.86), value: vm.outputCollapsed)
         .animation(.spring(response: 0.24, dampingFraction: 0.86), value: vm.bubble?.id)
     }
 
@@ -194,6 +196,18 @@ struct FloatingCompanionView: View {
         let hasText = !vm.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         return HStack(spacing: 10) {
+            // A grip: drag the bar anywhere on the screen by it
+            DragHandle()
+                .frame(width: 16, height: 36)
+                .overlay(
+                    Image(systemName: "circle.grid.2x3.fill")
+                        .font(.system(size: 9, weight: .semibold))
+                        .rotationEffect(.degrees(90))
+                        .foregroundStyle(MSDesign.ink2.opacity(0.55))
+                        .allowsHitTesting(false)
+                )
+                .help("Drag to move")
+
             // Left: Live Voice & Vision toggle pill with animated sine waveform
             Button {
                 if vm.liveEnabled {
@@ -234,6 +248,7 @@ struct FloatingCompanionView: View {
             .buttonStyle(.plain)
             .help(vm.liveEnabled ? "Click to pause 24/7 voice & vision (⌃Space)" : "Click to start 24/7 voice & vision (⌃Space)")
 
+            if !vm.barCollapsed {
             // Center: Direct inline prompt input
             TextField(info.busy ? "Ask Splash Skydive…" : "Ask Splash Skydive, or just speak…", text: $vm.draftText)
                 .textFieldStyle(.plain)
@@ -293,9 +308,25 @@ struct FloatingCompanionView: View {
                 }
                 barIconButton("gearshape", active: false, help: "Settings", action: openSettings)
             }
+            }  // (expanded)
+
+            // Collapse to the status box alone, or open the input and the settings buttons again
+            Button {
+                drawer = .none
+                vm.barCollapsed.toggle()
+            } label: {
+                Image(systemName: vm.barCollapsed ? "chevron.right" : "chevron.left")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(MSDesign.ink2)
+                    .frame(width: 24, height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(vm.barCollapsed ? "Show the text input and settings" : "Collapse to the status box")
         }
         .padding(.horizontal, 9)
-        .frame(width: barWidth, height: 52)
+        .frame(width: vm.barCollapsed ? nil : barWidth, height: 52)
+        .fixedSize(horizontal: vm.barCollapsed, vertical: false)
         .background(
             MSDesign.surface(
                 Capsule(),
@@ -378,6 +409,30 @@ struct FloatingCompanionView: View {
 
     // MARK: - Live Transcript / Assistant Reply Card
 
+    /// The reply or transcript on one line: click it (or its chevron) to open the card again.
+    private func collapsedResponseStrip(_ b: LiveBubble) -> some View {
+        let accent = b.isTranscript ? MSDesign.ink2 : MSDesign.coral
+        return HStack(spacing: 7) {
+            Circle().fill(accent).frame(width: 6, height: 6)
+            Text(b.text)
+                .font(.system(size: 12, weight: .regular))
+                .foregroundStyle(b.isTranscript ? .secondary : .primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.up")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 30)
+        .frame(maxWidth: vm.barCollapsed ? 320 : barWidth)
+        .background(MSDesign.surface(Capsule(), stroke: b.isTranscript ? MSDesign.line : MSDesign.coral.opacity(0.55)))
+        .contentShape(Capsule())
+        .onTapGesture { vm.outputCollapsed = false }
+        .help("Show the whole reply")
+    }
+
     private func liveResponseCard(_ b: LiveBubble) -> some View {
         let accent = b.isTranscript ? MSDesign.ink2 : MSDesign.coral
 
@@ -388,6 +443,15 @@ struct FloatingCompanionView: View {
                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                     .foregroundStyle(accent)
                 Spacer()
+                Button { vm.outputCollapsed = true } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(Color.primary.opacity(0.06)))
+                }
+                .buttonStyle(.plain)
+                .help("Collapse replies to one line")
                 Button { vm.dismissBubble() } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 9.5, weight: .semibold))
@@ -760,4 +824,20 @@ private struct BarWaveform: View {
             }
         }
     }
+}
+
+
+/// A strip that moves the window it sits in when dragged (the bar's grip).
+struct DragHandle: NSViewRepresentable {
+    final class Grip: NSView {
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
+        override func resetCursorRects() {
+            addCursorRect(bounds, cursor: .openHand)
+        }
+        override var mouseDownCanMoveWindow: Bool { true }
+    }
+    func makeNSView(context: Context) -> NSView { Grip() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }
