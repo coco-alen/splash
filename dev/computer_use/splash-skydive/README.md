@@ -57,6 +57,18 @@ What makes it quick and right, each measured on this Mac:
 | `done "sentence"` is the reply | one model round and one verifier round fewer per task |
 | Typing clears modifier keys | text typed after a shortcut no longer becomes shortcuts |
 
+Measured on 2026-12-19 (typed requests; local Qwen4 acting, Kimi Pro Fast verifying):
+
+| | Baseline (`splash-skydive-baseline-1`) | Now |
+|---|---|---|
+| Seven requests in Edge and Finder (open, search, new tab, "close the previous one") | 107 s, right | 46-125 s over eight runs (median about 80 s), the end state right in seven |
+| The same through the app's own session | not run | 66 s, right |
+| A request with one action (open an app, close a tab, scroll) | 6-8 s | acted on in 1.5 s, reply by 3 s, verified by 6 s |
+| A question about the screen, spoken (screen primed) | - | first token 0.2 s, answer in 0.7 s |
+
+The spread is the local model in Finder's dialogs: when it guesses shortcuts it needs the
+planner two or three times. After five steps without `done` the planner takes over.
+
 **Voice.** A sentence said on request (Settings > General > Whose voice > Calibrate) sets the
 user's level; an utterance under 30% of it is dropped before it is transcribed, and partial
 transcripts of such a voice start nothing. The microphone then runs without automatic gain,
