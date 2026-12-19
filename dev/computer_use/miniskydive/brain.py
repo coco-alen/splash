@@ -770,8 +770,12 @@ def _state_line() -> str:
         fields = front_fields()
         typed = ""
         if fields:
+            from cu.desktop import browsers as _browsers
+            bar = name in _browsers()
             typed = (" Text fields: " + "; ".join(
                 f"{i} {f[1]!r}" + (" (has the keyboard)" if f[2] else "")
+                # ("search for ACE", meant for the site on screen, went into Safari's address bar)
+                + (" (the browser's address bar, not the page's search box)" if bar and len(f) > 4 and not f[4] else "")
                 for i, f in enumerate(fields, 1)) + ". To write into one: `type_in N \"text\"`.")
         menus = ""
         from cu.desktop import browsers
@@ -1430,6 +1434,15 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
             print("speech: Splash Omni is not up (8182, 8178): the built-in SenseVoice", flush=True)
     cfg.context.runs_dir = str(HERE.parent / "runs" / "miniskydive")
     cfg.context.prefill_on_rollover = not hosted
+    # The history is kept short, and trimmed while nothing is going on. MiniSkydive lets it
+    # grow to 90% of a 128K window and then cuts it to half in the middle of a request: the
+    # model then reads 63K tokens again before its first action (21 s for "scroll down a
+    # bit more", in the user's own session). Here it is cut to about 10K once it passes 25K,
+    # after a task has ended, and the new prefix is read back into the cache at once (a few
+    # seconds, in the background); only a single very long task still trims in mid-request.
+    cfg.context.rollover_idle_ratio = 0.20
+    cfg.context.evict_target_ratio = 0.08
+    cfg.context.evict_high_ratio = 0.32
     cfg.context.desktop_memory_id = memory  # its history on disk, carried across runs
     cfg.vad.speech_dbfs, cfg.vad.hangover_ms = -50.0, 300
     agent = cfg.agent  # the values of MiniSkydive's config.toml
