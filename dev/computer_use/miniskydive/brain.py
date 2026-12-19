@@ -519,6 +519,7 @@ def main(argv=None) -> int:
                         "screenshots (the prompt in skydive_agent is ours either way)")
     parser.add_argument("--slow", default="auto", help="the verifier and planner's model "
                         "(default: Kimi if there is an Inco key, else --fast's)")
+    parser.add_argument("--port", type=int, default=8790)
     parser.add_argument("--guarded", action="store_true", help="cu's guard in front of each "
                         "action, masked screenshots for a hosted model, and no shell tool "
                         "(default: MiniSkydive as it ships)")
