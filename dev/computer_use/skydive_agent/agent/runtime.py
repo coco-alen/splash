@@ -642,6 +642,12 @@ class SkyDiveRuntime:
             r"previous|last|other|上一|前一|另|其他|别的|所有|all\b", goal, _re.IGNORECASE)
 
     @staticmethod
+    def _several(goal: str) -> bool:
+        """The request is about more than one thing ("all the tabs", "both", "这几个")."""
+        import re as _re
+        return bool(_re.search(r"\b(all|both|every|each|these|those|tabs|pages|two|three)\b|所有|全部|都|两个|三个|几个|这些|那些|每个", goal, _re.IGNORECASE))
+
+    @staticmethod
     def _previous_one(goal: str) -> bool:
         """The request names the one in use before the current one."""
         import re as _re
@@ -1474,6 +1480,20 @@ class SkyDiveRuntime:
                                 simulated=True,
                             )
                             step_results.append(res)
+                            continue
+                        if (
+                            cmd.verb == "close_tab"
+                            and ("close_tab" in task_gui_verbs or any(r.command.verb == "close_tab" and r.ok for r in step_results))
+                            and not self._several(goal)
+                        ):
+                            # One tab was asked for. After a correction the fast model once
+                            # closed three in a row.
+                            res = ActionResult(
+                                command=cmd, ok=False,
+                                error="a tab has already been closed for this request, which asked for one: no more are closed",
+                            )
+                            step_results.append(res)
+                            await self._emit("action.result", step=step, **res.to_dict())
                             continue
                         if any(not r.ok for r in step_results) and cmd.verb not in ("say", "escalate"):
                             # What follows a failure in the same turn was written without knowing

@@ -591,7 +591,7 @@ def with_state():
                     error = tab_command(cmd.verb, n)
                     if error is None and cmd.verb == "close_tab" and 1 <= n <= len(before):
                         after = front_tabs()
-                        if len(after) == len(before) - 1 or (len(before) == 1 and not after):
+                        if len(after) < len(before):  # (a window's last-but-one tab takes the tab bar with it)
                             # (only "close this one" is settled by it: which tab was meant
                             # by "the previous one" is still a judgment)
                             trail = _TAB_TRAIL.get(front_app()[0], [])
