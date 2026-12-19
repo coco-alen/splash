@@ -2509,7 +2509,11 @@ class SkyDiveRuntime:
                     r"\s*(?:\d+[.)]\s*)?`?(?:done|say)\s+[\"“](.+?)[\"”]`?"
                     r"(?:[\s,，;；。.]*(?:then|and|and then|然后|并|再|\d+[.)])?\s*`?done(?:\s+[\"“][^\"”]*[\"”])?`?)?\s*[.。]?\s*",
                     decision.next_action_plan or "", re.S)
-                if not decision.task_completed and only_reply and not pending_reply:
+                if not decision.task_completed and only_reply:
+                    # (also when the fast executor had a sentence of its own waiting: the
+                    # verifier's is the one that was checked against the screen. Three rounds
+                    # went by on "北京的人口是多少" with the answer in every verdict.)
+                    pending_reply = None
                     # "Not complete; next: done "…"": everything was done, only the sentence
                     # for the user is owed. It is given now (another fast turn and a second
                     # check cost four seconds for nothing).

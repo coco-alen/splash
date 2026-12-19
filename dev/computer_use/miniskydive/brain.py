@@ -289,21 +289,32 @@ def screen_patch():
 
 
 def patch_moved(before) -> bool:
-    """Did that part of the screen change within the next half second or so?"""
+    """Is that part of the screen different once it has come to rest? (At a page's end Safari
+    bounces: it moves and comes back, which is not a scroll.)"""
     import numpy as np
     import Quartz
     rect, was = before
-    for _ in range(6):
-        time.sleep(0.1)
+
+    def shot():
         image = Quartz.CGWindowListCreateImage(rect, Quartz.kCGWindowListOptionOnScreenOnly, 0,
                                                Quartz.kCGWindowImageNominalResolution)
         if image is None:
-            continue
-        now = np.frombuffer(bytes(Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image))),
-                            dtype=np.uint8).astype(np.int16)
-        if now.shape != was.shape or float((np.abs(now - was) > 24).mean()) > 0.01:
-            return True
-    return False
+            return None
+        return np.frombuffer(bytes(Quartz.CGDataProviderCopyData(Quartz.CGImageGetDataProvider(image))),
+                             dtype=np.uint8).astype(np.int16)
+
+    def differ(a, b) -> bool:
+        return a is None or b is None or a.shape != b.shape or float((np.abs(a - b) > 24).mean()) > 0.01
+    time.sleep(0.12)
+    last = shot()
+    for _ in range(9):  # until two looks in a row agree (about a second at most)
+        time.sleep(0.11)
+        now = shot()
+        still = not differ(last, now)
+        last = now
+        if still:
+            break
+    return last is not None and differ(was, last)
 
 
 AT_EDGE_DIFF = [0.0]
