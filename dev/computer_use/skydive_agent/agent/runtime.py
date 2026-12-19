@@ -45,8 +45,11 @@ _EARLY_PARTIAL_SAFE_VERBS = _OVERLAY_VERBS | frozenset({
     "say", "open_app", "open_url", "move", "click", "double_click", "scroll", "wait", "noop",
 })
 _FAST_OUTPUT = (
-    "Emit exactly one GUI command, or stream the full sequence of screen overlay lines followed by done, "
-    'or reply with `say "..."` + `done` (never output `noop` to a direct user request). No thinking or prose.'
+    "Emit the next GUI command (never one you already emitted without seeing its result), or stream the full sequence "
+    "of screen overlay lines followed by done, or reply with `say \"...\"` + `done`. "
+    "To click anything that shows text or has a name (a button, link, tab, sidebar or menu item, a field by its placeholder), "
+    "use `click_text \"that text\"`: it lands exactly, where `click X Y` often misses; keep `click X Y` for bare icons and empty areas. "
+    "No thinking or prose."
 )
 
 

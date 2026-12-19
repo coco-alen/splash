@@ -276,6 +276,30 @@ def endpoint(cfg, name: str):
     return cfg
 
 
+class Verifier(UnifiedDualModeLLM):
+    """The slow mode on a hosted model: it is sent the whole conversation, but only its
+    newest screenshots (older ones as a line of text). Judging a task takes the screen
+    before and after, and every further image is upload and reading time."""
+    IMAGES = 3
+
+    def build_low_reflect_payload(self, messages):
+        left, out = self.IMAGES, []
+        for message in reversed(messages):
+            content = message.get("content")
+            if isinstance(content, list):
+                parts = []
+                for part in reversed(content):
+                    if part.get("type") == "image_url":
+                        if left > 0:
+                            left -= 1
+                        else:
+                            part = {"type": "text", "text": "(an earlier screenshot)"}
+                    parts.insert(0, part)
+                message = {**message, "content": parts}
+            out.insert(0, message)
+        return super().build_low_reflect_payload(out)
+
+
 class Llm(UnifiedDualModeLLM):
     """MiniSkydive's client, with the slow mode on another endpoint if `slow` is given."""
 
@@ -428,7 +452,8 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
     endpoint(cfg.llm, fast)
     slow_llm = None
     if slow and slow != fast:
-        slow_llm = UnifiedDualModeLLM(endpoint(copy.deepcopy(cfg.llm), slow))
+        slow_cfg = endpoint(copy.deepcopy(cfg.llm), slow)
+        slow_llm = (Verifier if slow_cfg.base_url == INCO else UnifiedDualModeLLM)(slow_cfg)
     hosted = INCO in (cfg.llm.base_url, slow_llm.cfg.base_url if slow_llm else "")
     if asr == "omni":  # else its built-in SenseVoice
         cfg.asr.mode, cfg.asr.model = "http", "mlx-community/Qwen3-ASR-0.6B-4bit"
