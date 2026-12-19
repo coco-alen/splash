@@ -1656,7 +1656,7 @@ class SkyDiveRuntime:
                 cmd_queue: asyncio.Queue[ActionCommand | None] = asyncio.Queue()
 
                 async def executor_worker() -> None:
-                    nonlocal last_shortcut, last_confirmed
+                    nonlocal last_shortcut, last_confirmed, pending_reply, said_in_task
                     while True:
                         cmd = await cmd_queue.get()
                         if cmd is None:
@@ -1807,6 +1807,13 @@ class SkyDiveRuntime:
                             res = await self._execute_tracked(cmd, self._latest_frame)
                         if cmd.verb not in ("say", "done", "noop", "wait"):
                             last_confirmed = cmd.raw.strip() if (res.ok and (res.note or "").startswith("verified")) else ""
+                            if not res.ok and pending_reply is not None:
+                                # The sentence written in the same turn as an action that then
+                                # failed was written blind ("已往下滚动。" stood, and was said,
+                                # after the scroll had moved nothing and the model had corrected
+                                # itself): it is dropped, and the next turn's sentence stands.
+                                pending_reply = None
+                                said_in_task = False
                         step_results.append(res)
                         await self._emit("action.result", step=step, **res.to_dict())
                         if cmd.verb == "say" and str(cmd.args.get("text", "")).strip():
