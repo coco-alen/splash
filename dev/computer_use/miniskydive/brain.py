@@ -477,7 +477,7 @@ _PAGE_AT: list = [None, 0.0]
 PAGE: list = []  # the page's elements as last listed for the model: (kind, label, where, ref, center)
 
 
-def page_elements(limit: int = 30) -> list[tuple[str, str, str, object, tuple[float, float]]]:
+def page_elements(limit: int = 44) -> list[tuple[str, str, str, object, tuple[float, float]]]:
     """What can be clicked or typed into on the web page in front, as the browser itself
     knows it (its Accessibility tree, built from the page's own code): each link with the
     address it leads to, each button and field by its name, top to bottom, in view. The model
@@ -513,7 +513,7 @@ def page_elements(limit: int = 30) -> list[tuple[str, str, str, object, tuple[fl
     kinds = {"AXLink": "link", "AXButton": "button", "AXPopUpButton": "menu", "AXMenuButton": "menu",
              "AXCheckBox": "checkbox", "AXRadioButton": "option", "AXTab": "tab", "AXTextField": "field",
              "AXTextArea": "field", "AXSearchField": "field", "AXComboBox": "field"}
-    out, seen = [], set()
+    out, seen, hosts = [], set(), []
     for e in Table(width, height, limit=600, budget=10 ** 7).read(pid):
         kind = kinds.get(e.role)
         if kind is None or e.in_menu or not e.enabled or e.frame[1] < top - 2 or e.frame[1] > height - 4:
@@ -526,6 +526,7 @@ def page_elements(limit: int = 30) -> list[tuple[str, str, str, object, tuple[fl
             where = (m.group(1) + (m.group(2) or "")).rstrip("/") if m else ""
         if not label and not where:
             continue
+        hosts.append(where.split("/")[0] if where else "")
         key = (kind, label[:40], where)
         if key in seen:
             continue
@@ -535,6 +536,15 @@ def page_elements(limit: int = 30) -> list[tuple[str, str, str, object, tuple[fl
         out.append((kind, label[:40], where, e.ref, e.center))
         if len(out) >= limit:
             break
+    # A link within the site the page is on (most of them, as a rule) is listed by its name
+    # alone: its address says nothing the name does not, and a third more links fit in the same
+    # room ("Talk", the 35th link of a Wikipedia article, had fallen off a list of 30, and
+    # "Click Talk" was then answered "我在听，请说。").
+    named = [h for h in hosts if h]
+    home = max(set(named), key=named.count) if named else ""
+    if home and named.count(home) >= 3:
+        out = [(kind, label, "" if (where.split("/")[0] == home and label) else where, ref, center)
+               for kind, label, where, ref, center in out]
     return out
 
 

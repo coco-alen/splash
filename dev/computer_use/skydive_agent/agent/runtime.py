@@ -1992,7 +1992,7 @@ class SkyDiveRuntime:
                                     # an answer (answers come by `say`). It is held and checked:
                                     # "closed the previous tab" was once said with no action.
                                     if re.fullmatch(
-                                        r"(?:(?:好的?|收到|已?确认|明白了?|了解|知道了|没问题|嗯+|我等着|我在呢?|在的|等你|不急|ok(?:ay)?|got it|understood|noted|sure|alright|roger|i'?ll wait|take your time)[，,。.!！~\s]*)+",
+                                        r"(?:(?:好的?|收到|已?确认|明白了?|了解|知道了|没问题|嗯+|我等着|我在听?呢?|在的|等你|不急|请说|请讲|你说|ok(?:ay)?|got it|understood|noted|sure|alright|roger|i'?ll wait|take your time)[，,。.!！~\s]*)+",
                                         text, re.IGNORECASE,
                                     ):
                                         # A bare acknowledgment of words that asked for nothing
@@ -2764,6 +2764,15 @@ class SkyDiveRuntime:
                     final_status = "completed"
                     break
                 if not decision.should_continue:
+                    why = (decision.next_action_plan or "").strip()
+                    if (
+                        why and source in ("voice", "text", "ws_text") and not proactive_watch
+                        and not re.match(r"\s*(?:\d+[.)]\s*)?`?[a-z_]+\b", why)  # (words for the user, not a command)
+                    ):
+                        # "It cannot be done, and here is why" is the answer: the user is told
+                        # (asked to go back on a page with no history, the verifier explained
+                        # that to nobody, and the request ended in silence).
+                        await _reply_now(why[:160], step)
                     final_status = "paused"
                     break
                 active_plan = decision.next_action_plan
