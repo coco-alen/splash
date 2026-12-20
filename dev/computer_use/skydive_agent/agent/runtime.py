@@ -776,7 +776,12 @@ class SkyDiveRuntime:
         import re as _re
         text = goal.strip()
         sentences = [s for s in _re.split(r"[。.!！?？]+", text) if s.strip()]
-        return len(text) <= 36 and len(sentences) <= 2 and SkyDiveRuntime._asks(text)
+        if len(text) > 36 or len(sentences) > 2:
+            return False
+        # (a question mark, or words only a question has: "几个" and "什么" also stand in plain
+        # statements, "后面几个老哥就是。")
+        return bool(_re.search(r"[?？]\s*$|[吗呢]\s*[。.!！]?\s*$|多少|几点|告诉我|"
+                               r"\b(how much|how many|what time|tell me)\b", text, _re.IGNORECASE))
 
     @staticmethod
     def _commands(goal: str) -> bool:
