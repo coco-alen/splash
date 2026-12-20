@@ -642,9 +642,19 @@ class SkyDiveRuntime:
         )
 
     @staticmethod
+    def _plain(goal: str) -> str:
+        """A spoken request without its fillers and false starts ("OK，呃，打开，打开我的浏览器" is
+        "打开我的浏览器": its commas are not joints, and it is one thing)."""
+        import re as _re
+        text = _re.sub(r"(?:^|(?<=[，,。\s]))(?:ok(?:ay)?|呃+|嗯+|啊+|哦+|那个|就是|well|um+|uh+)[，,。\s]*", "", goal.strip(), flags=_re.IGNORECASE)
+        text = _re.sub(r"([\u4e00-\u9fff]{1,4})[，,]\s*\1", r"\1", text)  # "打开，打开…"
+        return text.strip(" ，,")
+
+    @staticmethod
     def _one_thing(goal: str) -> bool:
         """A request for one thing: short, with no "and", "then" or comma joining a second."""
         import re as _re
+        goal = SkyDiveRuntime._plain(goal)
         text = goal.strip().rstrip("。.!！?？ ")
         if len(text) > 60 or len(text.split()) > 10:
             return False
@@ -661,6 +671,7 @@ class SkyDiveRuntime:
     def _parts(goal: str) -> int:
         """How many things a request asks for, by its commas and joining words."""
         import re as _re
+        goal = SkyDiveRuntime._plain(goal)
         text = goal.strip().rstrip("。.!！?？ ")
         # ("在这里，新开一个标签页": a place or an address to the assistant before the first
         # comma is not a part of its own)
@@ -1741,7 +1752,7 @@ class SkyDiveRuntime:
                             continue
                         if (
                             cmd.verb in ("say", "done") and source == "voice" and not proactive_watch and not early_partial
-                            and str(cmd.args.get("text", "")).strip()
+                            and str(cmd.args.get("text", "")).strip() and not self.room_busy()
                         ):
                             # The user is still speaking (the rest of the same sentence, as a
                             # rule): the reply waits for them. If what they say is joined to

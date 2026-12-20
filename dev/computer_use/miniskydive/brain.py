@@ -556,7 +556,12 @@ def click_text(label: str) -> str | None:
         return f"nothing in front shows {label!r}" + (
             f"; closest labels: {', '.join(repr(n) for n in near)}" if near else
             "; click it by its position instead (the two numbers read off the screenshot)")
-    match.sort(key=lambda e: (not e.in_menu, e.frame[1], e.frame[0]))  # an open menu first
+    # An open menu first; then what can be clicked before what merely shows the words (a
+    # search result's title, clicked twice in the user's session, was matched first as plain
+    # text higher up the page, in a summary box: nothing opened).
+    pressable = ("AXLink", "AXButton", "AXMenuItem", "AXMenuBarItem", "AXRadioButton", "AXCheckBox", "AXTab",
+                 "AXPopUpButton", "AXMenuButton", "AXCell", "AXRow", "AXHeading")
+    match.sort(key=lambda e: (not e.in_menu, e.role not in pressable, e.frame[1], e.frame[0]))
     x, y = match[0].center
     LAST_CLICK[0] = match[0].role
     control.click(x, y)

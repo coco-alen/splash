@@ -1118,7 +1118,10 @@ class SkydiveAppSession:
                         if self.runtime.is_idle:  # the screen into the model while the user speaks
                             asyncio.create_task(self.runtime.prime_frame())
                         # Instantly soft-pause pending GUI clicks (both user tasks and proactive screen watch!)
-                        if self.runtime._state in ("running", "watching"):
+                        # (Not while people are talking to each other in the room: every remark of
+                        # theirs held the running task back for as long as it lasted. In the
+                        # user's session a step waited 3.6 s this way, and a reply 4 s more.)
+                        if self.runtime._state in ("running", "watching") and not self.runtime.room_busy():
                             self.runtime.set_soft_pause(True)
                         await self.emit("live.activity", who="user", active=True)
                         await self.set_label("Listening")
