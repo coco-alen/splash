@@ -1783,7 +1783,10 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
         else:
             print("speech: Splash Omni is not up (8182, 8178): the built-in SenseVoice", flush=True)
     cfg.context.runs_dir = str(HERE.parent / "runs" / "miniskydive")
-    cfg.context.prefill_on_rollover = not hosted
+    # The cache is read back in after a trim whenever the FAST model is the local one. ("not
+    # hosted" was false as soon as the slow model was Inco's, so after every trim the next
+    # request, or the screenshot taken as the user began to speak, paid for it: 4.7 s.)
+    cfg.context.prefill_on_rollover = cfg.llm.base_url != INCO
     # The history is kept short, and trimmed while nothing is going on. MiniSkydive lets it
     # grow to 90% of a 128K window and then cuts it to half in the middle of a request: the
     # model then reads 63K tokens again before its first action (21 s for "scroll down a
