@@ -189,6 +189,25 @@ Push-to-talk always gets through. The cost: a wish stated as a statement ("æˆ‘æƒ
 acted on. On the same live conversation afterwards: about 190 remarks in a row set aside,
 none put to a model.
 
+The page's own elements (the user's suggestion, after "click this GitHub link" failed
+twice in their second session). On every turn in a browser the model is given, with the
+screenshot, what the browser itself knows of the page (its Accessibility tree, built from the
+page's code): the links in view, each with the address it leads to, and the buttons, numbered
+from the top; `click_el N` presses one. "The GitHub link" is then the link whose address is
+github.com. Not the raw DOM: that would take a debugging port or JavaScript from Apple Events.
+The list is kept to 30 short lines, since every line is read again on every turn (at 48 longer
+ones the time to the first token doubled). And how a click is delivered: a mouse click on the
+exact middle of a Google result's link did not open it in Edge (tried on purpose, with and
+without moving the pointer there first); AXPress on the same element did. Elements found by
+number, by name or under a `click X Y` on a web page are therefore pressed through
+Accessibility, the mouse only where that is not taken, and a link that was followed is
+confirmed by the window's title. Also from that session: talk in the room no longer pauses a
+running task or holds its reply; the cache is re-read after a history trim (it never was,
+"hosted" being true as soon as the slow model was Inco's), though a request that arrives
+during that re-read (about ten seconds) still waits. Synthesized speech, web requests:
+2.8-5.7 s each, "click the GitHub link" 4.6-5.5 s (about 44 s, with two failures, when the
+user asked).
+
 **Push-to-talk** (Settings > General > Microphone): hold the status box on the bar, or a key
 (Right Option by default), and speak; nothing else the microphone picks up is heard.
 
