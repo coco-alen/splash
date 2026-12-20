@@ -453,7 +453,7 @@ _PAGE_AT: list = [None, 0.0]
 PAGE: list = []  # the page's elements as last listed for the model: (kind, label, where, ref, center)
 
 
-def page_elements(limit: int = 48) -> list[tuple[str, str, str, object, tuple[float, float]]]:
+def page_elements(limit: int = 30) -> list[tuple[str, str, str, object, tuple[float, float]]]:
     """What can be clicked or typed into on the web page in front, as the browser itself
     knows it (its Accessibility tree, built from the page's own code): each link with the
     address it leads to, each button and field by its name, top to bottom, in view. The model
@@ -498,7 +498,7 @@ def page_elements(limit: int = 48) -> list[tuple[str, str, str, object, tuple[fl
         where = ""
         if kind == "link":
             url = str(_attr(e.ref, "AXURL") or "")
-            m = re.match(r"https?://(?:www\.)?([^/]+)(/[^?#]{0,28})?", url)
+            m = re.match(r"https?://(?:www\.)?([^/]+)(/[^?#]{0,18})?", url)
             where = (m.group(1) + (m.group(2) or "")).rstrip("/") if m else ""
         if not label and not where:
             continue
@@ -506,7 +506,9 @@ def page_elements(limit: int = 48) -> list[tuple[str, str, str, object, tuple[fl
         if key in seen:
             continue
         seen.add(key)
-        out.append((kind, label[:56], where, e.ref, e.center))
+        if kind == "field":
+            continue  # (fields are in the State line's own list, with `type_in`)
+        out.append((kind, label[:40], where, e.ref, e.center))
         if len(out) >= limit:
             break
     return out
@@ -528,8 +530,8 @@ def page_lines() -> str:
         return ""
     lines = [f"{i} {kind} {label!r}" + (f" -> {where}" if where else "")
              for i, (kind, label, where, _, _) in enumerate(elements, 1)]
-    return ("\nPage elements in view, from the page's own code, top to bottom (click one with `click_el N`; "
-            "a link's address follows the arrow):\n" + "\n".join(lines))
+    # (kept short: every line is read again on every turn, about a millisecond a token)
+    return "\nPage elements in view (`click_el N`; `->` is a link's address):\n" + "\n".join(lines)
 
 
 AT_EDGE_DIFF = [0.0]
