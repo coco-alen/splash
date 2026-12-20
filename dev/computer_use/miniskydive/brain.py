@@ -449,6 +449,30 @@ def pressable_at(x: float, y: float):
     return None
 
 
+FOLDERS = {"Downloads": "下载|downloads", "Documents": "文稿|文档|documents", "Desktop": "桌面|desktop",
+           "Applications": "应用程序|applications", "Recents": "最近|recents"}
+
+
+def already_true(goal: str) -> bool:
+    """Is what the request asks for already so, as far as the system can tell? An app named
+    in it is in front and, if a Finder folder is named, the front Finder window shows it.
+    Only these: anything else is still the verifier's to judge."""
+    from skydive_agent.actions.executor import APP_ALIASES
+    said = goal.lower()
+    name = front_app()[0]
+    names = {name.lower()} | {k.lower() for k, v in APP_ALIASES.items() if v.lower() == name.lower()}
+    if not any(n and n in said for n in names):
+        return False
+    folders = [folder for folder, words in FOLDERS.items() if re.search(words, said)]
+    if name == "Finder" and folders:
+        return window_state()[1] == folders[0] and len(folders) == 1
+    # an app alone ("打开 Safari"), and nothing else asked for
+    rest = said
+    for n in sorted(names, key=len, reverse=True):
+        rest = rest.replace(n, "")
+    return not re.search(r"[，,、]|然后|并|再|and|then", rest.strip("。.!！ "))
+
+
 _PAGE_AT: list = [None, 0.0]
 PAGE: list = []  # the page's elements as last listed for the model: (kind, label, where, ref, center)
 
@@ -1826,6 +1850,7 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
         agent.watch_post_action_cooldown_s = 2.5
         from cu import capture
         capture.EXCLUDE.add("ai.inco.splash-skydive")  # its own bar is not what the user works on
+        SkyDiveRuntime.already_true = staticmethod(already_true)
         SkyDiveRuntime.direct_frame = staticmethod(frames(False, agent.watch_max_edge,
                                                           agent.jpeg_quality, main=False))
     agent.proactive_screen_watch, agent.think_frame_interval_ms = True, 220

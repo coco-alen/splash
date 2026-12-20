@@ -65,6 +65,8 @@ class SkyDiveRuntime:
     # With it the screenshot after an action is taken when the screen has stopped changing,
     # not a fixed moment later: a page still loading made the model repeat its action.
     direct_frame: Callable[[int], ScreenFrame] | None = None
+    # Whether a request is already satisfied on the screen, asked of the system (set by the brain).
+    already_true: Callable[[str], bool] | None = None
 
     def __init__(
         self,
@@ -2418,6 +2420,15 @@ class SkyDiveRuntime:
 
                 if claim_unchecked and not task_gui_verbs:
                     needs_reflect = True
+                    try:
+                        # ... unless the system itself can say that what was asked for is already
+                        # so (the app in front, the folder shown): "it is already like that"
+                        # then needs no second opinion.
+                        if SkyDiveRuntime.already_true is not None and await asyncio.to_thread(
+                                SkyDiveRuntime.already_true, goal):
+                            needs_reflect = False
+                    except Exception:
+                        pass
                 if report_only:
                     needs_reflect = False  # (already verified: this turn only words the reply)
                 if not needs_reflect:
