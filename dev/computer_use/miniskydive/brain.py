@@ -1798,9 +1798,13 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
     # (Not shorter than this: at 10K, trimmed after almost every request, the model began to
     # copy its last turn: it scrolled again when asked to close the page, and wrote its
     # `done` line several times over.)
-    cfg.context.rollover_idle_ratio = 0.33
+    # Trimmed less often: the re-read after a trim is about ten seconds of the model's time,
+    # and a request that arrives during it waits. The history's length costs nothing while
+    # its prefix is cached, and a restart begins from a short digest, so it is let grow to
+    # about 70K (some forty requests) before it is cut back to 21K.
+    cfg.context.rollover_idle_ratio = 0.55
     cfg.context.evict_target_ratio = 0.17
-    cfg.context.evict_high_ratio = 0.50
+    cfg.context.evict_high_ratio = 0.75
     cfg.context.desktop_memory_id = memory  # its history on disk, carried across runs
     cfg.vad.speech_dbfs, cfg.vad.hangover_ms = -50.0, 300
     agent = cfg.agent  # the values of MiniSkydive's config.toml
