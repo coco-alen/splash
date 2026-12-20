@@ -504,7 +504,7 @@ class SkyDiveRuntime:
         if SkyDiveRuntime.direct_frame is not None:
             try:
                 grab = SkyDiveRuntime.direct_frame
-                deadline = time.monotonic() + 2.2
+                deadline = time.monotonic() + 1.6  # (a page that never comes to rest is not waited on longer)
                 prev: ScreenFrame | None = None
                 still_since: float | None = None
                 while True:
