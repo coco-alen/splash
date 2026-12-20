@@ -415,6 +415,89 @@ def _browser_names():
     return browsers()
 
 
+_PAGE_AT: list = [None, 0.0]
+PAGE: list = []  # the page's elements as last listed for the model: (kind, label, where, ref, center)
+
+
+def page_elements(limit: int = 48) -> list[tuple[str, str, str, object, tuple[float, float]]]:
+    """What can be clicked or typed into on the web page in front, as the browser itself
+    knows it (its Accessibility tree, built from the page's own code): each link with the
+    address it leads to, each button and field by its name, top to bottom, in view. The model
+    reads the page from this as well as from the picture, and names an element by its number:
+    "the GitHub link" is the link whose address is github.com, not a guess at where its
+    words are on the screenshot."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr, _frame
+    from cu.desktop import browsers, screen_points
+    from cu.elements import Table
+    name, pid = front_app()
+    if name not in browsers():
+        return []
+    app = AX.AXUIElementCreateApplication(pid)
+    if pid not in _WEB_AX:
+        _WEB_AX.add(pid)
+        AX.AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface", True)
+        AX.AXUIElementSetAttributeValue(app, "AXManualAccessibility", True)
+    width, height = screen_points()
+    # where the page itself begins (below the browser's own tabs and toolbar)
+    window, top, end = _attr(app, "AXFocusedWindow"), 0.0, time.monotonic() + 0.1
+    queue = [(window, 0)] if window is not None else []
+    while queue and time.monotonic() < end:
+        element, depth = queue.pop(0)
+        if _attr(element, "AXRole") == "AXWebArea":
+            box = _frame(element)
+            if box:
+                top = box[1]
+            break
+        if depth < 40:
+            queue.extend((child, depth + 1) for child in (_attr(element, "AXChildren") or []))
+    kinds = {"AXLink": "link", "AXButton": "button", "AXPopUpButton": "menu", "AXMenuButton": "menu",
+             "AXCheckBox": "checkbox", "AXRadioButton": "option", "AXTab": "tab", "AXTextField": "field",
+             "AXTextArea": "field", "AXSearchField": "field", "AXComboBox": "field"}
+    out, seen = [], set()
+    for e in Table(width, height, limit=600, budget=10 ** 7).read(pid):
+        kind = kinds.get(e.role)
+        if kind is None or e.in_menu or not e.enabled or e.frame[1] < top - 2 or e.frame[1] > height - 4:
+            continue
+        label = re.sub(r"\s+", " ", e.label or e.value or "").strip()
+        where = ""
+        if kind == "link":
+            url = str(_attr(e.ref, "AXURL") or "")
+            m = re.match(r"https?://(?:www\.)?([^/]+)(/[^?#]{0,28})?", url)
+            where = (m.group(1) + (m.group(2) or "")).rstrip("/") if m else ""
+        if not label and not where:
+            continue
+        key = (kind, label[:40], where)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((kind, label[:56], where, e.ref, e.center))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def page_lines() -> str:
+    """The list for the model, and kept as numbered for `click_el N`."""
+    key = (front_app()[1], window_state()[1])
+    if _PAGE_AT[0] == key and time.monotonic() - _PAGE_AT[1] < 1.2:
+        elements = list(PAGE)  # (the same page a moment ago: 0.3 s is not spent twice on one request)
+    else:
+        try:
+            elements = page_elements()
+        except Exception:
+            elements = []
+        _PAGE_AT[:] = [key, time.monotonic()]
+    PAGE[:] = elements
+    if not elements:
+        return ""
+    lines = [f"{i} {kind} {label!r}" + (f" -> {where}" if where else "")
+             for i, (kind, label, where, _, _) in enumerate(elements, 1)]
+    return ("\nPage elements in view, from the page's own code, top to bottom (click one with `click_el N`; "
+            "a link's address follows the arrow):\n" + "\n".join(lines))
+
+
 AT_EDGE_DIFF = [0.0]
 
 
@@ -911,8 +994,9 @@ def _state_line() -> str:
                 rail = (" Icons down the window's left edge, top to bottom: " + "; ".join(
                     f"{i} {label!r}" for i, (label, _) in enumerate(icons[:14], 1))
                     + ". To click one: `click_icon N` (count here, not on the screenshot).")
-        return f"State: {name} is in front.{listed}{typed}{menus}{rail}{rest.lstrip('.')}".rstrip() + \
+        line = f"State: {name} is in front.{listed}{typed}{menus}{rail}{rest.lstrip('.')}".rstrip() + \
             ("" if rest.endswith(".") or not rest else ".")
+        return line + (page_lines() if name in browsers() else "")
     except Exception:
         return ""
 
@@ -976,6 +1060,9 @@ def with_state():
         if label:  # (`click "label"` with no coordinates is the same thing)
             return [ActionCommand(verb="click_text", args={"text": label.group(1)},
                                   raw=f'click_text "{label.group(1)}"')]
+        el = re.match(r"click_el\s+#?\"?(\d+)\"?\s*$", line)
+        if el:
+            return [ActionCommand(verb="click_el", args={"n": int(el.group(1))}, raw=line.strip())]
         icon = re.match(r"click_icon\s+\"?(\d+)\"?\s*$", line)
         if icon:
             return [ActionCommand(verb="click_icon", args={"n": int(icon.group(1))}, raw=line.strip())]
@@ -1249,6 +1336,28 @@ def with_state():
                     if proof:
                         result = dataclasses.replace(result, note=proof)
                 return result
+            if cmd.verb == "click_el":
+                start = time.perf_counter()
+                try:
+                    from cu import control
+                    from cu.axtree import _frame
+                    n = int(cmd.args["n"])
+                    if not 1 <= n <= len(PAGE):
+                        return ActionResult(command=cmd, ok=False, elapsed_ms=0.0, error=(
+                            f"there is no element {n}: the list has {len(PAGE)} (see `Page elements in view`)"))
+                    kind, label, where, ref, center = PAGE[n - 1]
+                    box = _frame(ref)  # (where it is now: the page may have moved since it was listed)
+                    x, y = (box[0] + box[2] / 2, box[1] + box[3] / 2) if box and box[2] > 1 else center
+                    state = window_state()
+                    control.click(x, y)
+                    what = f"{kind} {n} {label!r}" + (f" ({where})" if where else "")
+                    note = ""
+                    if kind == "link":  # a link that was followed shows in the window's title or tabs
+                        note = await asyncio.to_thread(changed, state, f"the click on {what}")
+                    return ActionResult(command=cmd, ok=True, note=note or f"clicked {what}",
+                                        elapsed_ms=(time.perf_counter() - start) * 1000.0)
+                except Exception as problem:
+                    return ActionResult(command=cmd, ok=False, error=str(problem), elapsed_ms=0.0)
             if cmd.verb == "click_icon":
                 start = time.perf_counter()
                 try:
