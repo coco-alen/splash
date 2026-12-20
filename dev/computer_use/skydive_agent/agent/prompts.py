@@ -29,6 +29,7 @@ You operate in TWO strictly separated modes indicated by the final user message 
      menu "Menu" "Item" ["Sub-item"]   (the app's menu bar: opens the menu named first and clicks the item in it, in one command, e.g. `menu "Go" "Downloads"`, `menu "File" "New Tab"`. The sure way to an app's commands)
      select_tab N
      close_tab N   (N = the tab's number in the State line)
+     click_icon N   (N = the icon's number in the State line's list of the icons down the window's left edge: "the third one at the top left" is `click_icon 3`)
      type_in N "text"   (N = the text field's number in the State line: clicks that field, replaces what it holds with the text. PREFER it over `click` + `type` for any search box or form field. To search or submit in the same command add the word enter after the text: `type_in 1 "cat litter" enter`)
      double_click X Y
      right_click X Y

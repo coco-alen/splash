@@ -356,6 +356,65 @@ def patch_moved(before) -> bool:
     return float((np.abs(was - last) > 24).mean()) > 0.35
 
 
+def edge_icons(limit_s: float = 0.12) -> list[tuple[str, tuple[float, float]]]:
+    """The small buttons down the left edge of the front window, top to bottom, as the app
+    names them: [(name, (x, y))]. An icon rail (Slack's workspaces, an editor's activity bar)
+    is counted here, not by eye: "the third one at the top left" was clicked as the fourth,
+    and reported as the third."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr, _frame
+    name, pid = front_app()
+    kept = _ICONS.get(pid)
+    if kept and time.monotonic() - kept[0] < 4.0:
+        return kept[1]  # (asked a moment ago: the walk is a tenth of a second on every turn otherwise)
+    icons = _edge_icons(name, pid, limit_s)
+    _ICONS[pid] = (time.monotonic(), icons)
+    return icons
+
+
+_ICONS: dict = {}
+
+
+def _edge_icons(name: str, pid: int, limit_s: float) -> list[tuple[str, tuple[float, float]]]:
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr, _frame
+    app = AX.AXUIElementCreateApplication(pid)
+    if pid not in _WEB_AX:
+        _WEB_AX.add(pid)  # (Electron apps list their elements only once asked)
+        AX.AXUIElementSetAttributeValue(app, "AXManualAccessibility", True)
+    window = _attr(app, "AXFocusedWindow")
+    frame = _frame(window) if window is not None else None
+    if not frame:
+        return []
+    found, queue, seen, end = {}, [(window, 0)], 0, time.monotonic() + limit_s
+    while queue and seen < 2500 and time.monotonic() < end:
+        element, depth = queue.pop(0)
+        seen += 1
+        role = _attr(element, "AXRole")
+        if role in ("AXButton", "AXRadioButton", "AXLink", "AXTab", "AXCheckBox", "AXMenuButton"):
+            box = _frame(element)
+            if box and 16 <= box[2] <= 72 and 16 <= box[3] <= 72 and box[0] - frame[0] < 72 and box[1] - frame[1] > 30:
+                label = str(_attr(element, "AXTitle") or _attr(element, "AXDescription") or "").strip()
+                label = re.sub(r"\s*\([^)]*\)\s*", " ", label).strip()[:28]  # (without its shortcut)
+                found[(round(box[1]), round(box[0]))] = (label or "unnamed", (box[0] + box[2] / 2, box[1] + box[3] / 2))
+        if depth < 30 and role != "AXWebArea" or (role == "AXWebArea" and name not in _browser_names()):
+            queue.extend((child, depth + 1) for child in (_attr(element, "AXChildren") or []))
+    icons = [found[key] for key in sorted(found)]
+    # one column only: those that share the commonest x
+    if len(icons) >= 3:
+        xs = [round(place[0] / 6) for _, place in icons]
+        common = max(set(xs), key=xs.count)
+        icons = [icon for icon, x in zip(icons, xs) if abs(x - common) <= 1]
+    return icons if len(icons) >= 3 else []
+
+
+def _browser_names():
+    from cu.desktop import browsers
+    return browsers()
+
+
 AT_EDGE_DIFF = [0.0]
 
 
@@ -837,7 +896,17 @@ def _state_line() -> str:
             if names:
                 menus = (" Its menus (for `menu \"Menu\" \"Item\"`, names exactly as written): "
                          + ", ".join(names[1:] or names) + ".")
-        return f"State: {name} is in front.{listed}{typed}{menus}{rest.lstrip('.')}".rstrip() + \
+        rail = ""
+        if name not in browsers():
+            try:
+                icons = edge_icons()
+            except Exception:
+                icons = []
+            if icons:
+                rail = (" Icons down the window's left edge, top to bottom: " + "; ".join(
+                    f"{i} {label!r}" for i, (label, _) in enumerate(icons[:14], 1))
+                    + ". To click one: `click_icon N` (count here, not on the screenshot).")
+        return f"State: {name} is in front.{listed}{typed}{menus}{rail}{rest.lstrip('.')}".rstrip() + \
             ("" if rest.endswith(".") or not rest else ".")
     except Exception:
         return ""
@@ -902,6 +971,9 @@ def with_state():
         if label:  # (`click "label"` with no coordinates is the same thing)
             return [ActionCommand(verb="click_text", args={"text": label.group(1)},
                                   raw=f'click_text "{label.group(1)}"')]
+        icon = re.match(r"click_icon\s+\"?(\d+)\"?\s*$", line)
+        if icon:
+            return [ActionCommand(verb="click_icon", args={"n": int(icon.group(1))}, raw=line.strip())]
         path = re.match(r"menu\s+(.+)$", line, re.S)
         if path:
             labels = re.findall(r"[\"“']([^\"”']+)[\"”']", path.group(1))
@@ -1172,6 +1244,24 @@ def with_state():
                     if proof:
                         result = dataclasses.replace(result, note=proof)
                 return result
+            if cmd.verb == "click_icon":
+                start = time.perf_counter()
+                try:
+                    icons = edge_icons(0.3)
+                    n = int(cmd.args["n"])
+                    if not 1 <= n <= len(icons):
+                        return ActionResult(command=cmd, ok=False, elapsed_ms=0.0, error=(
+                            f"there is no icon {n}: the left edge has {len(icons)}"
+                            + (": " + "; ".join(f"{i} {label!r}" for i, (label, _) in enumerate(icons[:14], 1)) if icons else "")))
+                    from cu import control
+                    label, (x, y) = icons[n - 1]
+                    state = window_state()
+                    control.click(x, y)
+                    note = await asyncio.to_thread(changed, state, f"the click on icon {n} {label!r}")
+                    return ActionResult(command=cmd, ok=True, note=note or f"clicked icon {n} {label!r}",
+                                        elapsed_ms=(time.perf_counter() - start) * 1000.0)
+                except Exception as problem:
+                    return ActionResult(command=cmd, ok=False, error=str(problem), elapsed_ms=0.0)
             if cmd.verb not in ("select_tab", "close_tab", "click_text", "type_in", "menu"):
                 return await execute(self, cmd, frame)
             start = time.perf_counter()
