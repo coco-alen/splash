@@ -289,7 +289,13 @@ class SharedKVCacheMemory32K:
                 del self._turns[idx : idx + 2]
                 evicted_objs.extend(pair)
             else:
-                break
+                # A turn out of step (two of one role in a row: a note, a screen put in while
+                # the user spoke). The trim used to stop here, with most of the history
+                # still in place: 59K kept of a 21K target, re-read in the middle of a request
+                # that then waited 13 s and was lost. The odd turn goes too.
+                total -= self._turn_tokens(t)
+                del self._turns[idx]
+                evicted_objs.append(t)
 
         if not evicted_objs:
             return False
@@ -370,7 +376,13 @@ class SharedKVCacheMemory32K:
                 del self._turns[idx : idx + 2]
                 evicted_objs.extend(pair)
             else:
-                break
+                # A turn out of step (two of one role in a row: a note, a screen put in while
+                # the user spoke). The trim used to stop here, with most of the history
+                # still in place: 59K kept of a 21K target, re-read in the middle of a request
+                # that then waited 13 s and was lost. The odd turn goes too.
+                total -= self._turn_tokens(t)
+                del self._turns[idx]
+                evicted_objs.append(t)
 
         if not evicted_objs:
             return False

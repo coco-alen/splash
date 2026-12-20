@@ -1018,7 +1018,10 @@ class SkydiveAppSession:
                     # remarks after it were then each answered as its follow-up.)
                     busy = self.runtime.room_busy()
                     engaged = (not busy) and time.monotonic() < getattr(self, "_engaged_until", 0.0)
-                    self.runtime._taken_up = held or commands or engaged
+                    # (a follow-up may be acted on, a correction say; words that only make
+                    # conversation after a request are not answered: "我觉得今天天气挺好的" drew
+                    # "那太好了…" twenty seconds after a click)
+                    self.runtime._taken_up = held or commands
                     if held or commands or (asks and not busy):
                         self._engaged_until = time.monotonic() + 45.0  # (the task's own time, then twenty seconds)
                     elif engaged:
