@@ -415,6 +415,25 @@ def _browser_names():
     return browsers()
 
 
+def press_element(ref, x: float, y: float, role: str = "") -> str:
+    """Press an element the way the system does it for the app (AXPress), and only if it
+    does not take that, with the mouse at its middle. A search result's link in Edge, clicked
+    with the mouse at exactly its middle, did not open: three times in the user's session
+    and twice when tried on purpose (with and without moving the pointer there first);
+    pressed this way it opened at once."""
+    import ApplicationServices as AX
+
+    from cu import control
+    if ref is not None and role not in ("AXTextField", "AXTextArea", "AXSearchField", "AXComboBox"):
+        try:
+            if AX.AXUIElementPerformAction(ref, "AXPress") == 0:
+                return "pressed"
+        except Exception:
+            pass
+    control.click(x, y)
+    return "clicked"
+
+
 _PAGE_AT: list = [None, 0.0]
 PAGE: list = []  # the page's elements as last listed for the model: (kind, label, where, ref, center)
 
@@ -647,7 +666,10 @@ def click_text(label: str) -> str | None:
     match.sort(key=lambda e: (not e.in_menu, e.role not in pressable, e.frame[1], e.frame[0]))
     x, y = match[0].center
     LAST_CLICK[0] = match[0].role
-    control.click(x, y)
+    if match[0].in_menu or match[0].role in ("AXMenuBarItem", "AXMenuItem"):
+        control.click(x, y)  # (menus track the mouse)
+    else:
+        press_element(match[0].ref, x, y, match[0].role)
     return None
 
 
@@ -1349,7 +1371,7 @@ def with_state():
                     box = _frame(ref)  # (where it is now: the page may have moved since it was listed)
                     x, y = (box[0] + box[2] / 2, box[1] + box[3] / 2) if box and box[2] > 1 else center
                     state = window_state()
-                    control.click(x, y)
+                    press_element(None if kind == "field" else ref, x, y)
                     what = f"{kind} {n} {label!r}" + (f" ({where})" if where else "")
                     note = ""
                     if kind == "link":  # a link that was followed shows in the window's title or tabs
