@@ -1812,7 +1812,10 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
     # The cache is read back in after a trim whenever the FAST model is the local one. ("not
     # hosted" was false as soon as the slow model was Inco's, so after every trim the next
     # request, or the screenshot taken as the user began to speak, paid for it: 4.7 s.)
-    cfg.context.prefill_on_rollover = cfg.llm.base_url != INCO
+    # (One re-read, not two: the screenshot put in at a task's end already reads the new
+    # prefix into the cache. A second request for the same thing at the same moment left the
+    # request after it waiting nine seconds all the same.)
+    cfg.context.prefill_on_rollover = False
     # The history is kept short, and trimmed while nothing is going on. MiniSkydive lets it
     # grow to 90% of a 128K window and then cuts it to half in the middle of a request: the
     # model then reads 63K tokens again before its first action (21 s for "scroll down a
@@ -1826,9 +1829,14 @@ def runtime(fast: str, slow: str | None, memory: str = "desktop", guarded: bool 
     # and a request that arrives during it waits. The history's length costs nothing while
     # its prefix is cached, and a restart begins from a short digest, so it is let grow to
     # about 70K (some forty requests) before it is cut back to 21K.
-    cfg.context.rollover_idle_ratio = 0.55
-    cfg.context.evict_target_ratio = 0.17
-    cfg.context.evict_high_ratio = 0.75
+    # (Later, from sessions of forty-five requests: a trim is not free even when its re-read
+    # runs in the background. The request that follows it within ten seconds still waits, and
+    # with less of the session to go by the model once answered "Click talk" with "我在听，
+    # 请说。". So trims are made rare, and less is cut: at about 108K, back to 32K, which is
+    # once in fifty requests or so.)
+    cfg.context.rollover_idle_ratio = 0.85
+    cfg.context.evict_target_ratio = 0.25
+    cfg.context.evict_high_ratio = 0.93
     cfg.context.desktop_memory_id = memory  # its history on disk, carried across runs
     cfg.vad.speech_dbfs, cfg.vad.hangover_ms = -50.0, 300
     agent = cfg.agent  # the values of MiniSkydive's config.toml
