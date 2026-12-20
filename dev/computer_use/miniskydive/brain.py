@@ -1161,7 +1161,7 @@ def with_state():
                     from cu.desktop import screen_points
                     width, height = screen_points()
                     control.move(float(cmd.args["x"]) / 1000.0 * width, float(cmd.args["y"]) / 1000.0 * height)
-                    await asyncio.sleep(0.18)
+                    await asyncio.sleep(0.1)
                 except Exception:
                     pass
                 try:

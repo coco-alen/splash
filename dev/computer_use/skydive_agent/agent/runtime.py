@@ -1888,8 +1888,9 @@ class SkyDiveRuntime:
                                     if not again.ok:
                                         break
                                     done_times += 1
-                                res.note = (res.note or "verified: scrolled") + (
-                                    f" ({done_times} times, as the request asked: do not scroll again)")
+                                import dataclasses as _dc
+                                res = _dc.replace(res, note=(res.note or "verified: scrolled") + (
+                                    f" ({done_times} times, as the request asked: do not scroll again)"))
                         if cmd.verb not in ("say", "done", "noop", "wait"):
                             last_confirmed = cmd.raw.strip() if (res.ok and (res.note or "").startswith("verified")) else ""
                             if not res.ok and pending_reply is not None:
