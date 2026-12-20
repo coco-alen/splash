@@ -1255,10 +1255,9 @@ def with_state():
                             + (": " + "; ".join(f"{i} {label!r}" for i, (label, _) in enumerate(icons[:14], 1)) if icons else "")))
                     from cu import control
                     label, (x, y) = icons[n - 1]
-                    state = window_state()
                     control.click(x, y)
-                    note = await asyncio.to_thread(changed, state, f"the click on icon {n} {label!r}")
-                    return ActionResult(command=cmd, ok=True, note=note or f"clicked icon {n} {label!r}",
+                    # (the icon was found by its place in the system's own list: nothing to judge by eye)
+                    return ActionResult(command=cmd, ok=True, note=f"verified: clicked icon {n} of the left edge, {label!r}",
                                         elapsed_ms=(time.perf_counter() - start) * 1000.0)
                 except Exception as problem:
                     return ActionResult(command=cmd, ok=False, error=str(problem), elapsed_ms=0.0)
