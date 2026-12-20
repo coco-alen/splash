@@ -434,6 +434,21 @@ def press_element(ref, x: float, y: float, role: str = "") -> str:
     return "clicked"
 
 
+def pressable_at(x: float, y: float):
+    """The link or button at a point of the screen (the element there, or one that holds it)."""
+    import ApplicationServices as AX
+
+    from cu.axtree import _attr
+    err, element = AX.AXUIElementCopyElementAtPosition(AX.AXUIElementCreateSystemWide(), float(x), float(y), None)
+    for _ in range(5):
+        if err != 0 or element is None:
+            return None
+        if _attr(element, "AXRole") in ("AXLink", "AXButton", "AXMenuButton", "AXPopUpButton", "AXCheckBox", "AXRadioButton", "AXTab"):
+            return element
+        element = _attr(element, "AXParent")
+    return None
+
+
 _PAGE_AT: list = [None, 0.0]
 PAGE: list = []  # the page's elements as last listed for the model: (kind, label, where, ref, center)
 
@@ -1152,6 +1167,24 @@ def with_state():
                     note = landing(cmd, frame)
                 except Exception:
                     pass
+                if cmd.verb == "click":
+                    # A click by its position, on a web page: if a link or a button lies there,
+                    # it is pressed as the page's element (the mouse on a link's middle did not
+                    # open it, in Edge).
+                    try:
+                        from cu.desktop import browsers
+                        if front_app()[0] in browsers():
+                            x, y = coords_to_logical(cmd.args["x"], cmd.args["y"], frame=frame, coord_space=COORDS[0])
+                            ref = pressable_at(x, y)
+                            if ref is not None:
+                                start = time.perf_counter()
+                                state = window_state()
+                                if press_element(ref, x, y) == "pressed":
+                                    took = await asyncio.to_thread(changed, state, "the click")
+                                    return ActionResult(command=cmd, ok=True, note=took or note,
+                                                        elapsed_ms=(time.perf_counter() - start) * 1000.0)
+                    except Exception:
+                        pass
                 result = await execute(self, cmd, frame)
                 return dataclasses.replace(result, note=note) if note and result.ok else result
             if cmd.verb in ("press", "hotkey") and [str(k).lower() for k in cmd.args.get("keys") or []] in (
@@ -1443,9 +1476,12 @@ def with_state():
                     if error is None:
                         note = await asyncio.to_thread(effect, str(cmd.args["path"][-1]), state)
                 elif cmd.verb == "click_text":
+                    state = window_state()
                     error = click_text(str(cmd.args.get("text", "")))
                     if error is None and LAST_CLICK[0] != "AXMenuBarItem":  # (a menu opening shows nothing yet)
                         note = await asyncio.to_thread(shown, str(cmd.args.get("text", "")))
+                        if not note and LAST_CLICK[0] in ("AXLink", "AXTab"):  # (a link followed: the title or tabs changed)
+                            note = await asyncio.to_thread(changed, state, f"the click on {str(cmd.args.get('text', ''))[:40]!r}")
                 elif cmd.verb == "type_in":
                     error = type_in(int(cmd.args["n"]), str(cmd.args.get("text", "")),
                                     bool(cmd.args.get("enter")))
