@@ -790,6 +790,17 @@ class SkyDiveRuntime:
         return False
 
     @staticmethod
+    def _times(goal: str) -> int:
+        """How many times the request asks for something to be done ("两次", "three times"): 1 to 5."""
+        import re as _re
+        m = _re.search(r"([两二三四五2345])\s*[次下遍]|\b(twice|two times|three times|four times|five times|[2-5] times)\b", goal, _re.IGNORECASE)
+        if not m:
+            return 1
+        word = (m.group(1) or m.group(2)).lower()
+        return {"两": 2, "二": 2, "三": 3, "四": 4, "五": 5, "twice": 2, "two times": 2, "three times": 3,
+                "four times": 4, "five times": 5}.get(word) or int(_re.sub(r"\D", "", word) or 1)
+
+    @staticmethod
     def _asks(goal: str) -> bool:
         """The request wants an answer, not only an action ("搜一下 X 多少钱", "what does it say")."""
         import re as _re
@@ -1863,6 +1874,22 @@ class SkyDiveRuntime:
                                     flush=True)
                                 marks.clear()
                             res = await self._execute_tracked(cmd, self._latest_frame)
+                            times = self._times(goal) if cmd.verb == "scroll" else 1
+                            if (
+                                res.ok and times > 1 and "scroll" not in task_gui_verbs
+                                and not any(r.command.verb == "scroll" for r in step_results)
+                            ):
+                                # "Scroll down twice": the same scroll again, here, as many times
+                                # as was asked (the fast model takes a turn and a screenshot for
+                                # each, three seconds apiece, whatever it is told).
+                                done_times = 1
+                                for _ in range(times - 1):
+                                    again = await self._execute_tracked(cmd, self._latest_frame)
+                                    if not again.ok:
+                                        break
+                                    done_times += 1
+                                res.note = (res.note or "verified: scrolled") + (
+                                    f" ({done_times} times, as the request asked: do not scroll again)")
                         if cmd.verb not in ("say", "done", "noop", "wait"):
                             last_confirmed = cmd.raw.strip() if (res.ok and (res.note or "").startswith("verified")) else ""
                             if not res.ok and pending_reply is not None:
