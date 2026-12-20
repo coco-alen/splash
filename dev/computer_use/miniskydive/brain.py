@@ -1125,12 +1125,13 @@ def with_state():
                 if not moved and front_app()[0] in browsers() and int(cmd.args.get("dy", 0) or 0) != 0:
                     down = int(cmd.args.get("dy", 0)) > 0
                     try:
-                        # (Page Down / Page Up only, and only for a scroll of some size: arrow
-                        # keys sent a Safari page at its top to its very end, twice.)
-                        if abs(int(cmd.args["dy"])) >= 400:
-                            press_keys("pagedown" if down else "pageup")
-                            how = " (by key: the wheel had no effect where the pointer was)"
-                            moved = await asyncio.to_thread(patch_moved, before)
+                        # (Page Down / Page Up only: arrow keys sent a Safari page at its top to
+                        # its very end, twice.)
+                        # (whatever the scroll's size: on a Google results page the wheel moved
+                        # nothing at all, and "already at the end" was then said of a page at its top)
+                        press_keys("pagedown" if down else "pageup")
+                        how = " (by Page Down/Up, a screenful: the wheel had no effect where the pointer was)"
+                        moved = await asyncio.to_thread(patch_moved, before)
                     except Exception:
                         pass
                 elapsed = (time.perf_counter() - start) * 1000.0
